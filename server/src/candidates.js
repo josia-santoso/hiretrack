@@ -4,7 +4,7 @@ const ExcelJS = require('exceljs');
 const { parseNik, normalizeEducation, ageFrom, PROVINCES } = require('../../shared/hr.mjs');
 const { wrap, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 const { parseCsv, csvCell } = require('./csv');
-const { PLANNED_SELECT } = require('./schedule');
+const { PLANNED_SELECT, EVENTS_SELECT } = require('./schedule');
 
 const r = express.Router();
 r.use(auth);
@@ -271,6 +271,7 @@ async function loadCandidate(where, param) {
      LEFT JOIN users u ON u.id=h.changed_by
      WHERE a.candidate_id=$1 ORDER BY h.changed_at DESC, h.id DESC`, [c.id])).rows;
   c.schedules = (await pool.query(`${PLANNED_SELECT} WHERE a.candidate_id=$1 ORDER BY s.starts_at`, [c.id])).rows;
+  c.schedule_log = (await pool.query(`${EVENTS_SELECT} WHERE a.candidate_id=$1 ORDER BY e.changed_at DESC, e.id DESC`, [c.id])).rows;
   return c;
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import { canProcessPipeline } from '../../shared/hr.mjs';
-import { useApp, useLoad, Select, Field, Tag, Link, label } from './ui.jsx';
+import { useApp, useLoad, Select, Field, Tag, Link, label, fmtDateTime } from './ui.jsx';
 
 const PLANNABLE = ['screening', 'interview', 'offer'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -70,13 +70,15 @@ export function ScheduleForm({ initial, who, onDone, onCancel }) {
 }
 
 /** One planned item, as a line. */
-export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, onDelete }) {
+export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, onCancel }) {
   const n = new Date();
   const past = s.starts_at < `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  const cancelled = s.status === 'cancelled';
   return (
-    <li className={'planned' + (past ? ' past' : '')}>
+    <li className={'planned' + (past ? ' past' : '') + (cancelled ? ' cancelled' : '')}>
       <span className="when">{fmtWhen(s.starts_at)}</span>
       <span>
+        {cancelled && <><Tag v="cancelled">Cancelled</Tag>{' '}</>}
         <Tag v={s.stage} />{' '}
         {showCandidate && <Link to={'candidates/' + s.candidate_id}><strong>{s.full_name}</strong></Link>}
         {showCandidate && showJob && ' · '}
@@ -89,23 +91,33 @@ export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, o
             {s.reschedule_reason && <> · {s.reschedule_reason}</>}
           </div>
         )}
-        <div className="muted small">
-          {s.reschedule_count > 0 ? 'Rescheduled' : 'Planned'} by {s.updated_by_name || s.created_by_name || 'a removed user'}
-        </div>
+        {cancelled ? (
+          <div className="cancel-note small">
+            Cancelled by {s.cancelled_by_name || 'a removed user'} on {fmtDateTime(s.cancelled_at)}{s.cancel_reason && <> · {s.cancel_reason}</>}
+          </div>
+        ) : (
+          <div className="muted small">
+            {s.reschedule_count > 0 ? 'Rescheduled' : 'Planned'} by {s.updated_by_name || s.created_by_name || 'a removed user'}
+          </div>
+        )}
       </span>
-      {(onEdit || onDelete) && (
+      {!cancelled && (onEdit || onCancel) && (
         <span className="actions tight">
           {onEdit && <button type="button" onClick={() => onEdit(s)}>Reschedule</button>}
-          {onDelete && <button type="button" className="danger" onClick={() => onDelete(s)}>Delete</button>}
+          {onCancel && <button type="button" className="danger" onClick={() => onCancel(s)}>Cancel</button>}
         </span>
       )}
     </li>
   );
 }
 
-export const deleteSchedule = async (s) => {
-  if (!confirm(`Delete the planned ${label(s.stage)} for ${s.full_name} on ${fmtWhen(s.starts_at)}?`)) return false;
-  await api('/schedule/' + s.id, { method: 'DELETE' });
+/** Asks for confirmation and an optional reason, then cancels. Returns false if the user backed out. */
+export const cancelSchedule = async (s) => {
+  const reason = prompt(
+    `Cancel the ${label(s.stage)} for ${s.full_name} on ${fmtWhen(s.starts_at)}?\n` +
+    'It stays on the calendar and in the history as cancelled.\n\nReason (optional):', '');
+  if (reason === null) return false;
+  await api(`/schedule/${s.id}/cancel`, { method: 'POST', body: { reason } });
   return true;
 };
 
@@ -193,7 +205,8 @@ export default function Schedule() {
               <span className="cal-num">{+d.slice(8)}</span>
               <span className="cal-items">
                 {planned.slice(0, 3).map((s) => (
-                  <span key={s.id} className={'cal-ev ' + s.stage}>{time(s.starts_at)} {s.full_name}</span>
+                  <span key={s.id} className={'cal-ev ' + s.stage + (s.status === 'cancelled' ? ' cancelled' : '')}
+                    title={s.status === 'cancelled' ? 'Cancelled' : undefined}>{time(s.starts_at)} {s.full_name}</span>
                 ))}
                 {planned.length > 3 && <span className="cal-more">+{planned.length - 3} more planned</span>}
                 {deadlines.slice(0, 2).map((j) => <span key={j.id} className="cal-ev deadline">Closes: {j.title}</span>)}
@@ -219,9 +232,9 @@ function DayPanel({ date, filters, show, canEdit, onChanged }) {
   const [msg, setMsg] = useState('');
   useEffect(() => setEditing(null), [date]);
 
-  const remove = async (s) => {
+  const remove = async (s) => { // cancel (planned dates are never deleted)
     setMsg('');
-    try { if (await deleteSchedule(s)) onChanged(); } catch (e) { setMsg(e.message); }
+    try { if (await cancelSchedule(s)) onChanged(); } catch (e) { setMsg(e.message); }
   };
 
   return (
@@ -243,7 +256,7 @@ function DayPanel({ date, filters, show, canEdit, onChanged }) {
                   {data.planned.length === 0 ? <p className="muted small">Nothing planned.{canEdit && ' Plan dates from a candidate\'s page or a job\'s board.'}</p> : (
                     <ul className="agenda">
                       {data.planned.map((s) => (
-                        <PlannedItem key={s.id} s={s} onEdit={canEdit ? setEditing : null} onDelete={canEdit ? remove : null} />
+                        <PlannedItem key={s.id} s={s} onEdit={canEdit ? setEditing : null} onCancel={canEdit ? remove : null} />
                       ))}
                     </ul>
                   )}

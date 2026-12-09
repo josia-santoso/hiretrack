@@ -117,6 +117,25 @@ CREATE TABLE IF NOT EXISTS schedules (
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS previous_starts_at TIMESTAMPTZ;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_count INT NOT NULL DEFAULT 0;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
+-- Planned dates are never deleted by users: they are cancelled and stay visible.
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','cancelled'));
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_by INT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+
+-- Log of everything that happened to a planned date, written automatically by the server.
+CREATE TABLE IF NOT EXISTS schedule_events (
+  id SERIAL PRIMARY KEY,
+  schedule_id INT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('planned','rescheduled','cancelled')),
+  stage TEXT NOT NULL,
+  starts_at TIMESTAMPTZ NOT NULL,        -- the (new) time at that moment
+  previous_starts_at TIMESTAMPTZ,        -- for 'rescheduled'
+  reason TEXT,
+  changed_by INT REFERENCES users(id) ON DELETE SET NULL,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS schedule_events_schedule_idx ON schedule_events (schedule_id, changed_at);
 CREATE INDEX IF NOT EXISTS schedules_time_idx ON schedules (starts_at);
 CREATE INDEX IF NOT EXISTS schedules_app_idx ON schedules (application_id, starts_at);
 CREATE INDEX IF NOT EXISTS jobs_closing_idx ON jobs (closing_date);

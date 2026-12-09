@@ -2,7 +2,7 @@
 // and job closing dates. Times are in APP_TIMEZONE (the database session time zone).
 const express = require('express');
 const { canProcessPipeline } = require('../../shared/hr.mjs');
-const { wrap, auth, fail, clean, toInt, pool } = require('./http');
+const { wrap, auth, fail, clean, toInt, withTx, pool } = require('./http');
 
 const r = express.Router();
 r.use(auth);
@@ -16,10 +16,20 @@ const PLANNED_SELECT = `
          to_char(s.starts_at, 'YYYY-MM-DD') AS day, s.location, s.note,
          a.stage AS current_stage, c.id AS candidate_id, c.full_name, j.id AS job_id, j.title AS job_title,
          d.name AS division_name, cu.name AS created_by_name, uu.name AS updated_by_name,
-         to_char(s.previous_starts_at, 'YYYY-MM-DD"T"HH24:MI') AS previous_starts_at, s.reschedule_count, s.reschedule_reason
+         to_char(s.previous_starts_at, 'YYYY-MM-DD"T"HH24:MI') AS previous_starts_at, s.reschedule_count, s.reschedule_reason,
+         s.status, s.cancelled_at, s.cancel_reason, xu.name AS cancelled_by_name
   FROM schedules s JOIN applications a ON a.id=s.application_id JOIN candidates c ON c.id=a.candidate_id
   JOIN jobs j ON j.id=a.job_id JOIN divisions d ON d.id=j.division_id
-  LEFT JOIN users cu ON cu.id=s.created_by LEFT JOIN users uu ON uu.id=s.updated_by`;
+  LEFT JOIN users cu ON cu.id=s.created_by LEFT JOIN users uu ON uu.id=s.updated_by
+  LEFT JOIN users xu ON xu.id=s.cancelled_by`;
+
+// The log for planned dates (for a candidate's History): planned / rescheduled / cancelled.
+const EVENTS_SELECT = `
+  SELECT e.id, e.schedule_id, e.action, e.stage, to_char(e.starts_at, 'YYYY-MM-DD"T"HH24:MI') AS starts_at,
+         to_char(e.previous_starts_at, 'YYYY-MM-DD"T"HH24:MI') AS previous_starts_at, e.reason, e.changed_at,
+         u.name AS changed_by_name, j.title AS job_title
+  FROM schedule_events e JOIN schedules s ON s.id=e.schedule_id JOIN applications a ON a.id=s.application_id
+  JOIN jobs j ON j.id=a.job_id LEFT JOIN users u ON u.id=e.changed_by`;
 
 // Shared filters. $1 = first day, $2 = last day (inclusive), $3 = division, $4 = recruiter.
 // Job deadlines aren't tied to a recruiter, so only the division filter applies to them.
@@ -84,18 +94,26 @@ const mustProcess = (user) => {
   if (!canProcessPipeline(user.role)) fail(403, 'Only Admin and TA users can schedule.');
 };
 const loadOne = async (id) => (await pool.query(`${PLANNED_SELECT} WHERE s.id=$1`, [id])).rows[0];
+const logEvent = (db, scheduleId, action, userId, reason = null) => db.query(
+  `INSERT INTO schedule_events (schedule_id, action, stage, starts_at, previous_starts_at, reason, changed_by)
+   SELECT id, $2, stage, starts_at, CASE WHEN $2='rescheduled' THEN previous_starts_at END, $3, $4 FROM schedules WHERE id=$1`,
+  [scheduleId, action, reason, userId]);
 
 r.post('/', wrap(async (req, res) => {
   mustProcess(req.user);
   const appId = toInt(req.body.application_id) || fail(400, 'Pipeline entry is required.');
   const v = normalize(req.body);
-  const app = (await pool.query('SELECT id FROM applications WHERE id=$1', [appId])).rows[0];
-  if (!app) fail(404, 'Pipeline entry not found.');
-  // A string without an offset is read in the session time zone (APP_TIMEZONE).
-  const { id } = (await pool.query(
-    `INSERT INTO schedules (application_id, stage, starts_at, location, note, created_by, updated_by)
-     VALUES ($1,$2,$3::timestamptz,$4,$5,$6,$6) RETURNING id`,
-    [appId, v.stage, v.starts_at, v.location, v.note, req.user.id])).rows[0];
+  const id = await withTx(async (db) => {
+    const app = (await db.query('SELECT id FROM applications WHERE id=$1', [appId])).rows[0];
+    if (!app) fail(404, 'Pipeline entry not found.');
+    // A string without an offset is read in the session time zone (APP_TIMEZONE).
+    const row = (await db.query(
+      `INSERT INTO schedules (application_id, stage, starts_at, location, note, created_by, updated_by)
+       VALUES ($1,$2,$3::timestamptz,$4,$5,$6,$6) RETURNING id`,
+      [appId, v.stage, v.starts_at, v.location, v.note, req.user.id])).rows[0];
+    await logEvent(db, row.id, 'planned', req.user.id);
+    return row.id;
+  });
   res.status(201).json(await loadOne(id));
 }));
 
@@ -104,22 +122,38 @@ r.put('/:id', wrap(async (req, res) => {
   const id = toInt(req.params.id);
   const v = normalize(req.body);
   const reason = clean(String(req.body.reason ?? '').trim());
-  // Changing the time is a reschedule: keep the old time, count it and store the reason.
-  // (On the right-hand side of SET, column names still mean the old values.)
-  const row = (await pool.query(
-    `UPDATE schedules SET stage=$1, starts_at=$2::timestamptz, location=$3, note=$4, updated_by=$5, updated_at=now(),
-       previous_starts_at = CASE WHEN starts_at <> $2::timestamptz THEN starts_at ELSE previous_starts_at END,
-       reschedule_count = reschedule_count + CASE WHEN starts_at <> $2::timestamptz THEN 1 ELSE 0 END,
-       reschedule_reason = CASE WHEN starts_at <> $2::timestamptz THEN $7 ELSE reschedule_reason END
-     WHERE id=$6 RETURNING id`, [v.stage, v.starts_at, v.location, v.note, req.user.id, id, reason])).rows[0];
-  if (!row) fail(404, 'Schedule not found.');
+  await withTx(async (db) => {
+    const cur = (await db.query('SELECT status, starts_at <> $2::timestamptz AS moved FROM schedules WHERE id=$1 FOR UPDATE',
+      [id, v.starts_at])).rows[0];
+    if (!cur) fail(404, 'Schedule not found.');
+    if (cur.status === 'cancelled') fail(409, 'This date was cancelled. Plan a new date instead.');
+    // Changing the time is a reschedule: keep the old time, count it and store the reason.
+    await db.query(
+      `UPDATE schedules SET stage=$1, starts_at=$2::timestamptz, location=$3, note=$4, updated_by=$5, updated_at=now(),
+         previous_starts_at = CASE WHEN $7 THEN starts_at ELSE previous_starts_at END,
+         reschedule_count = reschedule_count + CASE WHEN $7 THEN 1 ELSE 0 END,
+         reschedule_reason = CASE WHEN $7 THEN $8 ELSE reschedule_reason END
+       WHERE id=$6`, [v.stage, v.starts_at, v.location, v.note, req.user.id, id, cur.moved, reason]);
+    if (cur.moved) await logEvent(db, id, 'rescheduled', req.user.id, reason);
+  });
   res.json(await loadOne(id));
 }));
 
-r.delete('/:id', wrap(async (req, res) => {
+// Planned dates are never deleted: cancelling keeps them (marked cancelled) and logs who/when/why.
+r.post('/:id/cancel', wrap(async (req, res) => {
   mustProcess(req.user);
-  await pool.query('DELETE FROM schedules WHERE id=$1', [toInt(req.params.id)]);
-  res.status(204).end();
+  const id = toInt(req.params.id);
+  const reason = clean(String(req.body.reason ?? '').trim());
+  await withTx(async (db) => {
+    const cur = (await db.query('SELECT status FROM schedules WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!cur) fail(404, 'Schedule not found.');
+    if (cur.status === 'cancelled') fail(409, 'This date is already cancelled.');
+    await db.query(
+      `UPDATE schedules SET status='cancelled', cancelled_by=$2, cancelled_at=now(), cancel_reason=$3,
+         updated_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id, reason]);
+    await logEvent(db, id, 'cancelled', req.user.id, reason);
+  });
+  res.json(await loadOne(id));
 }));
 
-module.exports = { schedule: r, PLANNED_SELECT };
+module.exports = { schedule: r, PLANNED_SELECT, EVENTS_SELECT };

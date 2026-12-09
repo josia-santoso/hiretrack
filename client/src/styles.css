@@ -187,6 +187,11 @@ label.layer-deadlines::after { background: #8a1f17; }
 .apps li.app > .agenda { flex-basis: 100%; }
 .card .next { font-size: .78rem; color: #1d4f7a; }
 .rescheduled { color: var(--warn); }
+.tag.cancelled { background: #f4dcd9; color: #8a1f17; }
+.agenda li.cancelled .when { text-decoration: line-through; }
+.agenda li.cancelled { opacity: .75; }
+.cancel-note { color: var(--danger); }
+.cal-ev.cancelled { text-decoration: line-through; opacity: .6; }
 .card-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
 
 /* ---------- Login ---------- */

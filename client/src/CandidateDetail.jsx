@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './api.js';
 import { ageFrom, PROVINCES, STAGES, canEditCandidates, canProcessPipeline } from '../../shared/hr.mjs';
 import CandidateForm from './CandidateForm.jsx';
-import { ScheduleForm, PlannedItem, deleteSchedule } from './Schedule.jsx';
+import { ScheduleForm, PlannedItem, cancelSchedule, fmtWhen } from './Schedule.jsx';
 import { useApp, useLoad, Tag, Link, Select, go, fmtDate, fmtDateTime, fmtIDR, label } from './ui.jsx';
 
 export default function CandidateDetail({ id, edit, existing }) {
@@ -17,6 +17,11 @@ export default function CandidateDetail({ id, edit, existing }) {
   if (!c) return <p className="muted">Loading…</p>;
 
   const canEdit = canEditCandidates(user.role);
+  // History = stage changes + the planned-date log (planned / rescheduled / cancelled), newest first.
+  const log = [
+    ...c.history.map((h) => ({ ...h, key: 'h' + h.id })),
+    ...(c.schedule_log || []).map((e) => ({ ...e, key: 's' + e.id })),
+  ].sort((a, b) => new Date(b.changed_at) - new Date(a.changed_at));
   const inPipeline = new Set(c.applications.map((a) => a.job_id));
   const canProcess = canProcessPipeline(user.role);
   const addable = (jobs.data || []).filter((j) => !inPipeline.has(j.id));
@@ -31,7 +36,7 @@ export default function CandidateDetail({ id, edit, existing }) {
     await api('/applications/' + a.id, { method: 'PUT', body: { stage } });
     setPlanning(['screening', 'interview', 'offer'].includes(stage) ? { application_id: a.id, stage } : null);
   });
-  const removePlan = (s) => act(() => deleteSchedule(s));
+  const cancelPlan = (s) => act(() => cancelSchedule(s));
   const removeApp = (a) => confirm(`Remove ${c.full_name} from ${a.job_title}? Its stage history is deleted too.`) &&
     act(() => api('/applications/' + a.id, { method: 'DELETE' }));
   const remove = async () => {
@@ -109,7 +114,7 @@ export default function CandidateDetail({ id, edit, existing }) {
                       <ul className="agenda">
                         {planned.map((s) => (
                           <PlannedItem key={s.id} s={s} showCandidate={false} showJob={false}
-                            onEdit={canProcess ? setPlanning : null} onDelete={canProcess ? removePlan : null} />
+                            onEdit={canProcess ? setPlanning : null} onCancel={canProcess ? cancelPlan : null} />
                         ))}
                       </ul>
                     )}
@@ -138,14 +143,20 @@ export default function CandidateDetail({ id, edit, existing }) {
 
           <div className="panel">
             <h3>History</h3>
-            {c.history.length === 0 && <p className="muted">No stage changes yet.</p>}
+            {log.length === 0 && <p className="muted">No stage changes yet.</p>}
             <ol className="timeline">
-              {c.history.map((h) => (
-                <li key={h.id}>
+              {log.map((h) => (
+                <li key={h.key} className={h.action === 'cancelled' ? 'cancelled-log' : ''}>
                   <span className="when">{fmtDateTime(h.changed_at)}</span>
                   <span>
-                    {h.from_stage ? <>Moved from <Tag v={h.from_stage} /> to <Tag v={h.to_stage} /></> : <>Added to pipeline as <Tag v={h.to_stage} /></>}
+                    {!h.action && (h.from_stage
+                      ? <>Moved from <Tag v={h.from_stage} /> to <Tag v={h.to_stage} /></>
+                      : <>Added to pipeline as <Tag v={h.to_stage} /></>)}
+                    {h.action === 'planned' && <>Planned <Tag v={h.stage} /> for {fmtWhen(h.starts_at)}</>}
+                    {h.action === 'rescheduled' && <>Rescheduled <Tag v={h.stage} /> from {fmtWhen(h.previous_starts_at)} to {fmtWhen(h.starts_at)}</>}
+                    {h.action === 'cancelled' && <><Tag v="cancelled">Cancelled</Tag> <Tag v={h.stage} /> on {fmtWhen(h.starts_at)}</>}
                     {' '}for <strong>{h.job_title}</strong> by {h.changed_by_name || 'a removed user'}
+                    {h.reason && <div className="muted small">Reason: {h.reason}</div>}
                   </span>
                 </li>
               ))}

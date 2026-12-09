@@ -4,7 +4,8 @@ const path = require('path');
 const pool = require('./db');
 
 // v4 adds the schedules table; v5 adds reschedule columns (both done by schema.sql, no data changes).
-const SCHEMA_VERSION = 5;
+// v6 adds cancelling and the schedule log; existing planned dates get a "planned" log entry.
+const SCHEMA_VERSION = 6;
 
 (async () => {
   const client = await pool.connect();
@@ -49,6 +50,20 @@ const SCHEMA_VERSION = 5;
     }
 
     await client.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+
+    if (current < 6) {
+      // Start the log for planned dates that existed before it: when and by whom they were planned,
+      // plus their last reschedule if they had one.
+      await client.query(`
+        INSERT INTO schedule_events (schedule_id, action, stage, starts_at, changed_by, changed_at)
+        SELECT s.id, 'planned', s.stage, COALESCE(s.previous_starts_at, s.starts_at), s.created_by, s.created_at
+        FROM schedules s WHERE NOT EXISTS (SELECT 1 FROM schedule_events e WHERE e.schedule_id=s.id)`);
+      await client.query(`
+        INSERT INTO schedule_events (schedule_id, action, stage, starts_at, previous_starts_at, reason, changed_by, changed_at)
+        SELECT s.id, 'rescheduled', s.stage, s.starts_at, s.previous_starts_at, s.reschedule_reason, s.updated_by, s.updated_at
+        FROM schedules s WHERE s.reschedule_count > 0
+          AND NOT EXISTS (SELECT 1 FROM schedule_events e WHERE e.schedule_id=s.id AND e.action='rescheduled')`);
+    }
     await client.query('DELETE FROM schema_version');
     await client.query('INSERT INTO schema_version VALUES ($1)', [SCHEMA_VERSION]);
     await client.query('COMMIT');
