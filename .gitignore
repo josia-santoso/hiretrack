@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Secrets: never commit real environment files (server/.env.example is the template)
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+
+# Logs
+*.log
+npm-debug.log*

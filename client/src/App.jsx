@@ -1,0 +1,120 @@
+import { useEffect, useState } from 'react';
+import { api, setToken } from './api.js';
+import { ROLES } from '../../shared/hr.mjs';
+import Resource from './Resource.jsx';
+import Candidates, { NewCandidate } from './Candidates.jsx';
+import CandidateDetail from './CandidateDetail.jsx';
+import Jobs, { NewJob, JobDetail } from './Jobs.jsx';
+import Mpp from './Mpp.jsx';
+import Dashboard from './Dashboard.jsx';
+import Schedule from './Schedule.jsx';
+import { Ctx, Tag, useRoute, roleLabel } from './ui.jsx';
+
+function Login({ onAuth }) {
+  const [setup, setSetup] = useState(false);
+  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [error, setError] = useState('');
+  useEffect(() => { api('/auth/status').then((s) => setSetup(s.needsSetup)).catch(() => {}); }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      const d = await api(setup ? '/auth/register' : '/auth/login', { method: 'POST', body: f });
+      setToken(d.token);
+      onAuth(d.user);
+    } catch (err) { setError(err.message); }
+  };
+  return (
+    <main className="login">
+      <form className="panel" onSubmit={submit}>
+        <h1>HireTrack</h1>
+        <p>{setup ? 'Create the admin account to get started.' : 'Sign in to manage your hiring.'}</p>
+        {setup && <label>Name<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>}
+        <label>Email<input type="email" required autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label>Password<input type="password" required autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        {error && <p className="error">{error}</p>}
+        <button className="primary">{setup ? 'Create admin account' : 'Sign in'}</button>
+      </form>
+    </main>
+  );
+}
+
+const NAV = [
+  ['dashboard', 'Dashboard'],
+  ['candidates', 'Candidates'],
+  ['jobs', 'Jobs'],
+  ['schedule', 'Schedule'],
+  ['mpp', 'Manpower plan'],
+  ['users', 'Users'],
+];
+
+export default function App() {
+  const [user, setUser] = useState(() => (localStorage.getItem('token') ? { loading: true } : null));
+  const [divisions, setDivisions] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const route = useRoute();
+
+  // The token only holds the user id; load the current name and role from the server.
+  useEffect(() => {
+    if (user?.loading) api('/auth/me').then(setUser).catch(() => { setToken(null); setUser(null); });
+  }, [user?.loading]);
+
+  const reloadLookups = () => {
+    api('/divisions').then(setDivisions).catch(() => {});
+    api('/users').then(setUsers).catch(() => {});
+  };
+  useEffect(() => { if (user?.id) reloadLookups(); }, [user?.id]);
+  useEffect(() => setMenuOpen(false), [route.join('/')]);
+
+  if (!user) return <Login onAuth={setUser} />;
+  if (user.loading) return null;
+
+  const [section = 'dashboard', id, sub, flag] = route;
+  let page;
+  if (section === 'candidates' && id === 'new') page = <NewCandidate />;
+  else if (section === 'candidates' && id) page = <CandidateDetail key={id + sub} id={id} edit={sub === 'edit'} existing={flag === 'existing'} />;
+  else if (section === 'candidates') page = <Candidates />;
+  else if (section === 'jobs' && id === 'new') page = <NewJob />;
+  else if (section === 'jobs' && id) page = <JobDetail key={id + sub} id={id} edit={sub === 'edit'} />;
+  else if (section === 'jobs') page = <Jobs />;
+  else if (section === 'mpp') page = <Mpp />;
+  else if (section === 'schedule') page = <Schedule />;
+  else if (section === 'users') page = (
+    <Resource title="Users" noun="user" path="users" canEdit={user.role === 'admin'} onChange={reloadLookups}
+      fields={[
+        { name: 'name', label: 'Name', required: true },
+        { name: 'email', label: 'Email', type: 'email', required: true },
+        { name: 'password', label: 'Password', type: 'password', required: true },
+        { name: 'role', label: 'Role', type: 'select', options: ['ta_business', 'ta_operational', 'supervisor', 'admin'].map((r) => [r, ROLES[r]]) },
+      ]}
+      columns={[
+        { label: 'Name', render: (r) => <strong>{r.name}</strong> },
+        { label: 'Email', render: (r) => r.email },
+        { label: 'Role', render: (r) => <Tag v={r.role}>{roleLabel(r.role)}</Tag> },
+      ]} />
+  );
+  else page = <Dashboard />;
+
+  return (
+    <Ctx.Provider value={{ user, divisions, users, reloadLookups }}>
+      <div className="shell">
+        <nav>
+          <div className="brand">
+            <h1>HireTrack</h1>
+            <button className="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>Menu</button>
+          </div>
+          <div className={'links' + (menuOpen ? ' open' : '')}>
+            {NAV.map(([k, t]) => (
+              <a key={k} href={'#/' + k} className={section === k ? 'active' : ''}>{t}</a>
+            ))}
+            <div className="spacer" />
+            <small>{user.name}<br />{roleLabel(user.role)}</small>
+            <button onClick={() => { setToken(null); setUser(null); location.hash = ''; }}>Sign out</button>
+          </div>
+        </nav>
+        <main>{page}</main>
+      </div>
+    </Ctx.Provider>
+  );
+}
