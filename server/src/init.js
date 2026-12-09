@@ -3,8 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const pool = require('./db');
 
-// v4 adds the schedules table (created by schema.sql, no data changes).
-const SCHEMA_VERSION = 4;
+// v4 adds the schedules table; v5 adds reschedule columns (both done by schema.sql, no data changes).
+const SCHEMA_VERSION = 5;
 
 (async () => {
   const client = await pool.connect();

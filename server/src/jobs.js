@@ -52,11 +52,12 @@ jobs.get('/:id', wrap(async (req, res) => {
   job.pipeline = (await pool.query(
     `SELECT a.id, a.stage, a.created_at, a.stage_changed_at, c.id AS candidate_id, c.full_name, c.city,
             c.education, c.experience_years, c.phone, u.name AS changed_by_name,
-            nxt.stage AS next_stage, to_char(nxt.starts_at, 'YYYY-MM-DD"T"HH24:MI') AS next_at
+            nxt.id AS next_id, nxt.stage AS next_stage, to_char(nxt.starts_at, 'YYYY-MM-DD"T"HH24:MI') AS next_at,
+            nxt.location AS next_location, nxt.note AS next_note, nxt.reschedule_count AS next_reschedules
      FROM applications a JOIN candidates c ON c.id=a.candidate_id
      LEFT JOIN LATERAL (SELECT changed_by FROM stage_history h WHERE h.application_id=a.id
                         ORDER BY changed_at DESC, id DESC LIMIT 1) last ON true
-     LEFT JOIN LATERAL (SELECT stage, starts_at FROM schedules s WHERE s.application_id=a.id AND s.starts_at >= now()
+     LEFT JOIN LATERAL (SELECT id, stage, starts_at, location, note, reschedule_count FROM schedules s WHERE s.application_id=a.id AND s.starts_at >= now()
                         ORDER BY starts_at LIMIT 1) nxt ON true
      LEFT JOIN users u ON u.id=last.changed_by
      WHERE a.job_id=$1 ORDER BY a.stage_changed_at DESC`, [job.id])).rows;

@@ -113,6 +113,10 @@ CREATE TABLE IF NOT EXISTS schedules (
   updated_by INT REFERENCES users(id) ON DELETE SET NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Rescheduling: the time it was moved from, how often, and why (latest reschedule).
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS previous_starts_at TIMESTAMPTZ;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_count INT NOT NULL DEFAULT 0;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
 CREATE INDEX IF NOT EXISTS schedules_time_idx ON schedules (starts_at);
 CREATE INDEX IF NOT EXISTS schedules_app_idx ON schedules (application_id, starts_at);
 CREATE INDEX IF NOT EXISTS jobs_closing_idx ON jobs (closing_date);

@@ -13,8 +13,12 @@ export const fmtWhen = (localIso) =>
   new Date(localIso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const dayTitle = (day) => new Date(day + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-/** Form to plan (or edit) a date for one pipeline entry. `initial` = existing schedule or { application_id, stage }. */
+/**
+ * Form to plan a date for one pipeline entry, or reschedule an existing one.
+ * `initial` = an existing schedule (has id) or { application_id, stage }.
+ */
 export function ScheduleForm({ initial, who, onDone, onCancel }) {
+  const rescheduling = Boolean(initial.id);
   const defaultTime = () => {
     const d = new Date(Date.now() + 86400000);
     return `${ymd(d)}T10:00`;
@@ -24,30 +28,41 @@ export function ScheduleForm({ initial, who, onDone, onCancel }) {
     starts_at: initial.starts_at || defaultTime(),
     location: initial.location || '',
     note: initial.note || '',
+    reason: '',
   });
   const [msg, setMsg] = useState('');
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const moved = rescheduling && f.starts_at !== initial.starts_at;
   const save = async (e) => {
     e.preventDefault();
     setMsg('');
     try {
       const body = { ...f, application_id: initial.application_id };
-      const row = await api(initial.id ? '/schedule/' + initial.id : '/schedule', { method: initial.id ? 'PUT' : 'POST', body });
+      const row = await api(rescheduling ? '/schedule/' + initial.id : '/schedule', { method: rescheduling ? 'PUT' : 'POST', body });
       onDone(row);
     } catch (err) { setMsg(err.message); }
   };
   return (
     <form className="panel schedule-form" onSubmit={save}>
-      <h3>{initial.id ? 'Edit planned date' : 'Plan a date'}{who && <span className="muted"> · {who}</span>}</h3>
+      <h3>{rescheduling ? `Reschedule ${label(initial.stage)}` : 'Plan a date'}{who && <span className="muted"> · {who}</span>}</h3>
+      {rescheduling && <p className="muted small">Currently {fmtWhen(initial.starts_at)}. Pick the new date and time.</p>}
       <div className="grid">
+        <Field label={rescheduling ? 'New date and time *' : 'Date and time *'}>
+          <input type="datetime-local" required value={f.starts_at} onChange={(e) => set('starts_at', e.target.value)} autoFocus={rescheduling} />
+        </Field>
+        {rescheduling && (
+          <Field label="Reason for rescheduling">
+            <input value={f.reason} onChange={(e) => set('reason', e.target.value)} disabled={!moved}
+              placeholder={moved ? 'e.g. candidate asked to move it' : 'Change the time first'} />
+          </Field>
+        )}
         <Field label="Step"><Select value={f.stage} onChange={(v) => set('stage', v)} options={PLANNABLE} /></Field>
-        <Field label="Date and time *"><input type="datetime-local" required value={f.starts_at} onChange={(e) => set('starts_at', e.target.value)} /></Field>
         <Field label="Location or link"><input value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="e.g. Room 3 or a meeting link" /></Field>
         <Field label="Note"><input value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="e.g. with the division head" /></Field>
       </div>
       {msg && <p className="error">{msg}</p>}
       <div className="actions">
-        <button className="primary" type="submit">Save</button>
+        <button className="primary" type="submit">{!rescheduling ? 'Save' : moved ? 'Reschedule' : 'Save changes'}</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -68,11 +83,19 @@ export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, o
         {showJob && <Link to={'jobs/' + s.job_id}>{s.job_title}</Link>}
         {s.current_stage !== s.stage && <span className="muted small"> · now {label(s.current_stage)}</span>}
         {(s.location || s.note) && <div className="muted small">{[s.location, s.note].filter(Boolean).join(' · ')}</div>}
-        <div className="muted small">Planned by {s.updated_by_name || s.created_by_name || 'a removed user'}</div>
+        {s.reschedule_count > 0 && (
+          <div className="rescheduled small">
+            Rescheduled{s.reschedule_count > 1 && ` ${s.reschedule_count}×`} · was {fmtWhen(s.previous_starts_at)}
+            {s.reschedule_reason && <> · {s.reschedule_reason}</>}
+          </div>
+        )}
+        <div className="muted small">
+          {s.reschedule_count > 0 ? 'Rescheduled' : 'Planned'} by {s.updated_by_name || s.created_by_name || 'a removed user'}
+        </div>
       </span>
       {(onEdit || onDelete) && (
         <span className="actions tight">
-          {onEdit && <button type="button" onClick={() => onEdit(s)}>Edit</button>}
+          {onEdit && <button type="button" onClick={() => onEdit(s)}>Reschedule</button>}
           {onDelete && <button type="button" className="danger" onClick={() => onDelete(s)}>Delete</button>}
         </span>
       )}

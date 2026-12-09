@@ -170,7 +170,7 @@ export function JobDetail({ id, edit }) {
       {msg && <p className="error">{msg}</p>}
       {canProcess && job.status === 'open' && <AddToPipeline job={job} onAdded={reload} />}
       {planning && (
-        <ScheduleForm key={planning.application_id + planning.stage} initial={planning} who={planning.full_name}
+        <ScheduleForm key={planning.id || planning.application_id + planning.stage} initial={planning} who={planning.full_name}
           onCancel={() => setPlanning(null)} onDone={() => { setPlanning(null); reload(); }} />
       )}
 
@@ -185,9 +185,23 @@ export function JobDetail({ id, edit }) {
                   <Link to={'candidates/' + a.candidate_id}><strong>{a.full_name}</strong></Link>
                   <div className="muted small">{[a.city, a.education, a.experience_years != null && Number(a.experience_years) + ' y'].filter(Boolean).join(' · ') || '—'}</div>
                   <div className="muted small">Since {fmtDate(a.stage_changed_at)}{a.changed_by_name && ' · ' + a.changed_by_name}</div>
-                  {a.next_at && <div className="next">Next: {label(a.next_stage)} · {fmtWhen(a.next_at)}</div>}
+                  {a.next_at && (
+                    <div className="next">
+                      Next: {label(a.next_stage)} · {fmtWhen(a.next_at)}{a.next_reschedules > 0 && <span className="rescheduled"> (rescheduled)</span>}
+                    </div>
+                  )}
                   {canProcess && <Select value={a.stage} onChange={(v) => move(a, v)} options={STAGES} aria-label={'Stage for ' + a.full_name} />}
-                  {canProcess && <button type="button" className="link" onClick={() => setPlanning({ application_id: a.id, stage: a.stage, full_name: a.full_name })}>Plan date</button>}
+                  {canProcess && (
+                    <span className="card-actions">
+                      {a.next_id && (
+                        <button type="button" className="link" onClick={() => setPlanning({
+                          id: a.next_id, application_id: a.id, stage: a.next_stage, starts_at: a.next_at,
+                          location: a.next_location, note: a.next_note, full_name: a.full_name,
+                        })}>Reschedule</button>
+                      )}
+                      <button type="button" className="link" onClick={() => setPlanning({ application_id: a.id, stage: a.stage, full_name: a.full_name })}>Plan date</button>
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

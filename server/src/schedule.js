@@ -15,7 +15,8 @@ const PLANNED_SELECT = `
   SELECT s.id, s.application_id, s.stage, to_char(s.starts_at, 'YYYY-MM-DD"T"HH24:MI') AS starts_at,
          to_char(s.starts_at, 'YYYY-MM-DD') AS day, s.location, s.note,
          a.stage AS current_stage, c.id AS candidate_id, c.full_name, j.id AS job_id, j.title AS job_title,
-         d.name AS division_name, cu.name AS created_by_name, uu.name AS updated_by_name
+         d.name AS division_name, cu.name AS created_by_name, uu.name AS updated_by_name,
+         to_char(s.previous_starts_at, 'YYYY-MM-DD"T"HH24:MI') AS previous_starts_at, s.reschedule_count, s.reschedule_reason
   FROM schedules s JOIN applications a ON a.id=s.application_id JOIN candidates c ON c.id=a.candidate_id
   JOIN jobs j ON j.id=a.job_id JOIN divisions d ON d.id=j.division_id
   LEFT JOIN users cu ON cu.id=s.created_by LEFT JOIN users uu ON uu.id=s.updated_by`;
@@ -102,9 +103,15 @@ r.put('/:id', wrap(async (req, res) => {
   mustProcess(req.user);
   const id = toInt(req.params.id);
   const v = normalize(req.body);
+  const reason = clean(String(req.body.reason ?? '').trim());
+  // Changing the time is a reschedule: keep the old time, count it and store the reason.
+  // (On the right-hand side of SET, column names still mean the old values.)
   const row = (await pool.query(
-    `UPDATE schedules SET stage=$1, starts_at=$2::timestamptz, location=$3, note=$4, updated_by=$5, updated_at=now()
-     WHERE id=$6 RETURNING id`, [v.stage, v.starts_at, v.location, v.note, req.user.id, id])).rows[0];
+    `UPDATE schedules SET stage=$1, starts_at=$2::timestamptz, location=$3, note=$4, updated_by=$5, updated_at=now(),
+       previous_starts_at = CASE WHEN starts_at <> $2::timestamptz THEN starts_at ELSE previous_starts_at END,
+       reschedule_count = reschedule_count + CASE WHEN starts_at <> $2::timestamptz THEN 1 ELSE 0 END,
+       reschedule_reason = CASE WHEN starts_at <> $2::timestamptz THEN $7 ELSE reschedule_reason END
+     WHERE id=$6 RETURNING id`, [v.stage, v.starts_at, v.location, v.note, req.user.id, id, reason])).rows[0];
   if (!row) fail(404, 'Schedule not found.');
   res.json(await loadOne(id));
 }));
