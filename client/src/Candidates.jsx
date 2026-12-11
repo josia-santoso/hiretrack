@@ -62,7 +62,7 @@ export default function Candidates() {
       {importOpen && <ImportPanel onDone={list.reload} onClose={() => setImportOpen(false)} />}
 
       <div className="filters panel">
-        <input type="search" className="search" placeholder="Search name, NIK, skills or city" value={q}
+        <input type="search" className="search" placeholder="Search name, NIK, phone, email, skills or city" value={q}
           onChange={(e) => setQ(e.target.value)} aria-label="Search candidates" />
         <div className="filter-row">
           <Select value={filters.education} onChange={(v) => setFilter('education', v)} options={EDUCATION} empty="Any education" aria-label="Education" />

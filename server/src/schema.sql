@@ -72,6 +72,11 @@ CREATE INDEX IF NOT EXISTS candidates_name_trgm ON candidates USING gin (full_na
 CREATE INDEX IF NOT EXISTS candidates_skills_trgm ON candidates USING gin (skills gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_city_trgm ON candidates USING gin (city gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_nik_prefix ON candidates (nik bpchar_pattern_ops);
+-- Phone digits only, with +62 / 62 written as 0, so "0812-3456-7890" and "+62 812 3456 7890" match (v7).
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS phone_norm TEXT
+  GENERATED ALWAYS AS (NULLIF(regexp_replace(regexp_replace(phone, '[^0-9]', '', 'g'), '^62', '0'), '')) STORED;
+CREATE INDEX IF NOT EXISTS candidates_phone_trgm ON candidates USING gin (phone_norm gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS candidates_email_trgm ON candidates USING gin (email gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_education_idx ON candidates (education);
 CREATE INDEX IF NOT EXISTS candidates_created_idx ON candidates (created_by, created_at);
 

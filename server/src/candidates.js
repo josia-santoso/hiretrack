@@ -63,11 +63,17 @@ function buildFilter(q) {
 
   const text = String(q.q || '').trim();
   if (text) {
-    const digits = text.replace(/[\s.\-]/g, '');
-    if (/^\d{4,16}$/.test(digits)) where.push(`c.nik LIKE ${add(digits + '%')}`);
-    else {
+    const digits = text.replace(/[\s.\-()]/g, '');
+    if (/^\+?\d{4,16}$/.test(digits)) {
+      // Digits: a NIK prefix or part of a phone number (phones compared as digits, +62 read as 0).
+      const raw = digits.replace(/^\+/, '');
+      const phone = raw.replace(/^62/, '0');
+      where.push(digits.startsWith('+')
+        ? `c.phone_norm LIKE ${add(like(phone))}`
+        : `(c.nik LIKE ${add(raw + '%')} OR c.phone_norm LIKE ${add(like(phone))})`);
+    } else {
       const p = add(like(text));
-      where.push(`(c.full_name ILIKE ${p} OR c.skills ILIKE ${p} OR c.city ILIKE ${p})`);
+      where.push(`(c.full_name ILIKE ${p} OR c.skills ILIKE ${p} OR c.city ILIKE ${p} OR c.email ILIKE ${p})`);
     }
   }
   // Review list for salaries saved before the parser fix: implausibly high or low monthly amounts.
