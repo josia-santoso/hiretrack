@@ -159,7 +159,8 @@ export default function Schedule() {
   const [selected, setSelected] = useState(today);
   const [division, setDivision] = useState('');
   const [recruiter, setRecruiter] = useState('');
-  const [show, setShow] = useState({ planned: true, activity: true, deadlines: true });
+  // Stage changes bury planned interviews in busy months, so recruiters start with that layer off.
+  const [show, setShow] = useState({ planned: true, activity: !user.role.startsWith('ta_'), deadlines: true });
   const [tick, setTick] = useState(0);
 
   // Weeks (Mon–Sun) covering the month.

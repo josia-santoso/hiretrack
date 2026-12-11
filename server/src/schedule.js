@@ -104,8 +104,9 @@ r.post('/', wrap(async (req, res) => {
   const appId = toInt(req.body.application_id) || fail(400, 'Pipeline entry is required.');
   const v = normalize(req.body);
   const id = await withTx(async (db) => {
-    const app = (await db.query('SELECT id FROM applications WHERE id=$1', [appId])).rows[0];
+    const app = (await db.query('SELECT id, stage FROM applications WHERE id=$1', [appId])).rows[0];
     if (!app) fail(404, 'Pipeline entry not found.');
+    if (app.stage === 'hired' || app.stage === 'rejected') fail(400, `This candidate is already ${app.stage}; there is nothing left to plan.`);
     // A string without an offset is read in the session time zone (APP_TIMEZONE).
     const row = (await db.query(
       `INSERT INTO schedules (application_id, stage, starts_at, location, note, created_by, updated_by)

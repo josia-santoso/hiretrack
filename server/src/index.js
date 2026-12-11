@@ -92,8 +92,10 @@ users.use(auth);
 const adminOnly = requireRole('admin');
 const checkRole = (role) => (role === undefined || role === null || role === '' || ROLES[role] ? role : fail(400, 'Unknown role.'));
 
-users.get('/', wrap(async (_req, res) =>
-  res.json((await pool.query('SELECT id,name,email,role,created_at FROM users ORDER BY name')).rows)));
+// Everyone needs names for filters and "added by"; only admins see emails.
+users.get('/', wrap(async (req, res) => res.json((await pool.query(req.user.role === 'admin'
+  ? 'SELECT id,name,email,role,created_at FROM users ORDER BY name'
+  : 'SELECT id,name,role FROM users ORDER BY name')).rows)));
 users.post('/', adminOnly, wrap(async (req, res) => {
   const { name, email, password, role = 'ta_business' } = req.body;
   if (!name || !email || !password) fail(400, 'Name, email and password are required.');

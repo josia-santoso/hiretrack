@@ -5,8 +5,6 @@ import CandidateForm from './CandidateForm.jsx';
 import { useApp, useLoad, Tag, Link, Select, Pager, go, label } from './ui.jsx';
 
 const NO_FILTERS = { q: '', education: '', city: '', stage: '', job_id: '', division_id: '', recruiter_id: '', salary_check: '' };
-// Keep NIKs out of shoulder-surfing range in lists; the full NIK is on the candidate's page.
-const maskNik = (n) => n.slice(0, 4) + '••••••••' + n.slice(12);
 
 export function NewCandidate() {
   return (
@@ -72,7 +70,7 @@ export default function Candidates() {
             options={(jobs.data || []).map((j) => [j.id, j.title + (j.status === 'closed' ? ' (closed)' : '')])} />
           <Select value={filters.division_id} onChange={(v) => setFilter('division_id', v)} empty="Any division" aria-label="Division"
             options={divisions.map((d) => [d.id, d.name])} />
-          <Select value={filters.recruiter_id} onChange={(v) => setFilter('recruiter_id', v)} empty="Added by anyone" aria-label="Added by"
+          <Select value={filters.recruiter_id} onChange={(v) => setFilter('recruiter_id', v)} empty="Added/imported by anyone" aria-label="Added or imported by"
             options={users.filter((u) => u.role !== 'supervisor').map((u) => [u.id, u.name])} />
           {canEdit && <Select value={filters.salary_check} onChange={(v) => setFilter('salary_check', v)} empty="Any salary" aria-label="Salary"
             options={[['1', 'Salary needs checking']]} />}
@@ -89,12 +87,12 @@ export default function Candidates() {
           ) : (
             <div className="scroll">
               <table className="cards">
-                <thead><tr><th>Name</th><th>NIK</th><th>Age</th><th>City</th><th>Education</th><th>Exp.</th><th>Pipelines</th>{filters.salary_check && <th>Expected salary</th>}<th>Added by</th></tr></thead>
+                <thead><tr><th>Name</th><th>NIK</th><th>Age</th><th>City</th><th>Education</th><th>Exp.</th><th>Pipelines</th>{filters.salary_check && <th>Expected salary</th>}<th>Added/imported by</th></tr></thead>
                 <tbody>
                   {list.data.rows.map((c) => (
                     <tr key={c.id} onClick={() => go('candidates/' + c.id)} className="clickable">
                       <td data-label="Name"><Link to={'candidates/' + c.id} onClick={(e) => e.stopPropagation()}><strong>{c.full_name}</strong></Link></td>
-                      <td data-label="NIK" className="mono">{maskNik(c.nik)}</td>
+                      <td data-label="NIK" className="mono">{c.nik_masked}</td>
                       <td data-label="Age">{ageFrom(c.birth_date)} · {c.gender}</td>
                       <td data-label="City">{c.city || '—'}</td>
                       <td data-label="Education">{c.education || '—'}</td>

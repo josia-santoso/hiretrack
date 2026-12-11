@@ -91,8 +91,9 @@ function buildFilter(q) {
   return { where: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
 }
 
+// Lists carry a masked NIK only (UU PDP: least exposure); the full NIK is on the candidate's own page.
 const LIST_COLUMNS = `
-  c.id, c.nik, c.full_name, to_char(c.birth_date,'YYYY-MM-DD') AS birth_date, c.gender, c.province_code,
+  c.id, left(c.nik, 4) || '••••••••' || right(c.nik, 4) AS nik_masked, c.full_name, to_char(c.birth_date,'YYYY-MM-DD') AS birth_date, c.gender, c.province_code,
   c.phone, c.email, c.city, c.education, c.experience_years, c.skills, c.expected_salary, c.source,
   c.created_at, u.name AS created_by_name,
   COALESCE((SELECT json_agg(json_build_object('job_id', j.id, 'job_title', j.title, 'stage', a.stage) ORDER BY a.created_at)
@@ -117,7 +118,7 @@ const EXPORT_HEADERS = ['NIK', 'Full name', 'Phone', 'Email', 'Current city', 'E
 r.get('/export', wrap(async (req, res) => {
   const { where, params } = buildFilter(req.query);
   const { rows } = await pool.query(
-    `SELECT ${LIST_COLUMNS}, c.notes FROM candidates c LEFT JOIN users u ON u.id=c.created_by
+    `SELECT ${LIST_COLUMNS}, c.nik, c.notes FROM candidates c LEFT JOIN users u ON u.id=c.created_by
      ${where} ORDER BY c.created_at DESC, c.id DESC`, params);
   const lines = [EXPORT_HEADERS.map((h) => csvCell(h)).join(',')];
   for (const c of rows) {
