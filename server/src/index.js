@@ -117,7 +117,9 @@ users.put('/:id', adminOnly, wrap(async (req, res) => {
     }
     return (await db.query(
       `UPDATE users SET name=COALESCE($1,name), email=COALESCE($2,email), role=COALESCE($3,role),
-       password_hash=COALESCE($4,password_hash) WHERE id=$5 RETURNING id,name,email,role`,
+       password_hash=COALESCE($4,password_hash),
+       token_version = token_version + CASE WHEN $4::text IS NOT NULL OR $3::text IS DISTINCT FROM NULL AND $3::text <> role THEN 1 ELSE 0 END
+       WHERE id=$5 RETURNING id,name,email,role`,
       [clean(name), clean(email) && String(email).toLowerCase().trim(), clean(role), hash, toInt(req.params.id)])).rows[0];
   });
   row ? res.json(row) : fail(404, 'Not found.');

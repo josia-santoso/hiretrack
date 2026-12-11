@@ -5,7 +5,8 @@ const pool = require('./db');
 
 // v4 adds the schedules table; v5 adds reschedule columns (both done by schema.sql, no data changes).
 // v6 adds cancelling and the schedule log; existing planned dates get a "planned" log entry.
-const SCHEMA_VERSION = 6;
+// v7 adds users.token_version (schema.sql), so a password or role change ends older sessions.
+const SCHEMA_VERSION = 7;
 
 (async () => {
   const client = await pool.connect();

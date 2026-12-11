@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT users_role_check CHECK (role IN ('admin','ta_business','ta_operational','supervisor')),
   created_at TIMESTAMPTZ DEFAULT now()
 );
+-- Bumped on password or role change; tokens carrying an older number stop working (v7).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS divisions (
   id SERIAL PRIMARY KEY,
