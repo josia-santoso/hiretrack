@@ -1,6 +1,7 @@
 // Shared request helpers: errors, auth, roles, transactions.
 const jwt = require('jsonwebtoken');
 const pool = require('./db');
+const { log } = require('./log');
 
 class HttpError extends Error {
   constructor(status, message, extra) {
@@ -26,27 +27,31 @@ const PG_ERRORS = {
 function sendError(res, e) {
   if (res.headersSent) return;
   if (e instanceof HttpError) return res.status(e.status).json({ error: e.message, ...e.extra });
-  console.error(e);
   const msg = PG_ERRORS[e.code];
-  res.status(msg ? 400 : 500).json({ error: msg || 'Server error' });
+  const request_id = res.locals?.requestId;
+  // Only the error message and code: Postgres "detail" can contain the offending (personal) value.
+  log.error({ request_id, err: e.message, pg_code: e.code, stack: msg ? undefined : e.stack?.split('\n').slice(1, 4).join(' | ') });
+  res.status(msg ? 400 : 500).json(msg ? { error: msg } : { error: 'Server error', request_id });
 }
 
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => sendError(res, e));
 
-const sign = (u) => jwt.sign({ id: u.id }, process.env.JWT_SECRET, { expiresIn: '8h' });
+// The token carries the user's token_version; changing a password or role bumps it, which ends older sessions.
+const sign = (u) => jwt.sign({ id: u.id, v: u.token_version || 0 }, process.env.JWT_SECRET, { expiresIn: '8h' });
 
 // Verifies the token, then loads the user from the database so that deleted
 // or demoted users lose access immediately instead of when the token expires.
 async function auth(req, res, next) {
-  let id;
+  let id, v;
   try {
-    id = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET).id;
+    ({ id, v = 0 } = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET));
   } catch {
     return res.status(401).json({ error: 'Please sign in again.' });
   }
   try {
-    const u = (await pool.query('SELECT id,name,email,role FROM users WHERE id=$1', [id])).rows[0];
-    if (!u) return res.status(401).json({ error: 'Please sign in again.' });
+    const u = (await pool.query('SELECT id,name,email,role,token_version FROM users WHERE id=$1', [id])).rows[0];
+    if (!u || u.token_version !== v) return res.status(401).json({ error: 'Please sign in again.' });
+    delete u.token_version;
     req.user = u;
     next();
   } catch (e) {

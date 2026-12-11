@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { parseNik, parseCv, EDUCATION, SOURCES } from '../../shared/hr.mjs';
+import { parseNik, parseCv, parseIDR, EDUCATION, SOURCES } from '../../shared/hr.mjs';
 import { Field, Select, go } from './ui.jsx';
 
 const EMPTY = { nik: '', full_name: '', phone: '', email: '', city: '', education: '', experience_years: '',
   skills: '', expected_salary: '', source: '', notes: '' };
 const FIELD_NAMES = { nik: 'NIK', full_name: 'name', phone: 'phone', email: 'email', city: 'city', education: 'education',
   experience_years: 'experience', skills: 'skills', expected_salary: 'expected salary' };
+
+// Shows how the typed salary will be read, so "Rp 5.000.000,00" visibly means five million.
+function salaryHint(v) {
+  if (v === '' || v == null) return null;
+  const n = parseIDR(v);
+  if (!Number.isFinite(n)) return "Can't read this amount";
+  return 'Saved as Rp ' + n.toLocaleString('id-ID') + (n >= 100_000_000 || n < 100_000 ? ' — please double-check' : '');
+}
 
 /** Add or edit a candidate. Typing an existing NIK on a new candidate opens that record instead. */
 export default function CandidateForm({ candidate, onSaved, onCancel }) {
@@ -104,8 +112,9 @@ export default function CandidateForm({ candidate, onSaved, onCancel }) {
         <Field label="Years of experience">
           <input type="number" min="0" step="0.5" value={f.experience_years} onChange={(e) => set('experience_years', e.target.value)} />
         </Field>
-        <Field label="Expected salary (IDR)" hint={f.expected_salary ? 'Rp ' + Number(String(f.expected_salary).replace(/\D/g, '')).toLocaleString('id-ID') : null}>
-          <input inputMode="numeric" value={f.expected_salary} onChange={(e) => set('expected_salary', e.target.value.replace(/[^\d]/g, ''))} />
+        <Field label="Expected salary (IDR, per month)" hint={salaryHint(f.expected_salary)}>
+          <input value={f.expected_salary} placeholder="e.g. 5000000, Rp 5.000.000 or 7,5 juta"
+            onChange={(e) => set('expected_salary', e.target.value)} />
         </Field>
         <Field label="Source">
           <input list="sources" value={f.source} onChange={(e) => set('source', e.target.value)} />

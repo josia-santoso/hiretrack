@@ -191,6 +191,12 @@ label.layer-deadlines::after { background: #8a1f17; }
 .agenda li.cancelled .when { text-decoration: line-through; }
 .agenda li.cancelled { opacity: .75; }
 .cancel-note { color: var(--danger); }
+.cancel-confirm { grid-column: 1 / -1; margin-top: .4rem; padding: .6rem .7rem; border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: 6px; background: var(--surface); }
+.cancel-confirm p { margin: 0 0 .4rem; }
+.cancel-confirm input { width: 100%; margin: .4rem 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chip { padding: .3rem .7rem; border-radius: 999px; font-size: .85rem; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
 .cal-ev.cancelled { text-decoration: line-through; opacity: .6; }
 .card-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
 

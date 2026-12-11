@@ -1,7 +1,7 @@
 // Candidate database: search, CRUD keyed by NIK, CSV/Excel import, CSV export.
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { parseNik, normalizeEducation, ageFrom, PROVINCES } = require('../../shared/hr.mjs');
+const { parseNik, normalizeEducation, ageFrom, PROVINCES, parseIDR, SALARY_MAX, SALARY_REVIEW_HIGH, SALARY_REVIEW_LOW } = require('../../shared/hr.mjs');
 const { wrap, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 const { parseCsv, csvCell } = require('./csv');
 const { PLANNED_SELECT, EVENTS_SELECT } = require('./schedule');
@@ -15,17 +15,19 @@ const PAGE_SIZE = 50;
 // ---------- Field handling ----------
 const TEXT_FIELDS = ['full_name', 'phone', 'email', 'city', 'education', 'skills', 'source', 'notes'];
 
-function numberOrNull(v, label) {
+function numberOrNull(v, label, max) {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(',', '.'));
+  const n = Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(n) || n < 0) fail(400, `${label} must be a positive number.`);
-  return n;
+  if (max !== undefined && n > max) fail(400, `${label} "${v}" is more than ${max}.`);
+  return Math.round(n * 10) / 10;
 }
 function salaryOrNull(v) {
-  if (v === null || v === undefined || v === '') return null;
-  const digits = String(v).replace(/\D/g, '');
-  if (!digits) fail(400, 'Expected salary must be a number.');
-  return Number(digits);
+  const n = parseIDR(v);
+  if (n === null) return null;
+  if (!Number.isFinite(n) || n < 0) fail(400, `Expected salary "${v}" isn't a readable amount (e.g. 5000000, Rp 5.000.000 or 7,5 juta).`);
+  if (n > SALARY_MAX) fail(400, `Expected salary "${v}" is too large for a monthly salary.`);
+  return n;
 }
 
 // Turns request/import values into database values. `partial` leaves out absent fields.
@@ -44,7 +46,7 @@ function normalize(input, { partial = false } = {}) {
     if (f === 'education' && v) v = normalizeEducation(v) || fail(400, `Unknown education level "${input[f]}".`);
     out[f] = v;
   }
-  if (input.experience_years !== undefined) out.experience_years = numberOrNull(input.experience_years, 'Years of experience');
+  if (input.experience_years !== undefined) out.experience_years = numberOrNull(input.experience_years, 'Years of experience', 60);
   if (input.expected_salary !== undefined) out.expected_salary = salaryOrNull(input.expected_salary);
   if (!partial && !out.full_name) fail(400, 'Full name is required.');
   if (partial && 'full_name' in out && !out.full_name) fail(400, 'Full name is required.');
@@ -61,13 +63,21 @@ function buildFilter(q) {
 
   const text = String(q.q || '').trim();
   if (text) {
-    const digits = text.replace(/[\s.\-]/g, '');
-    if (/^\d{4,16}$/.test(digits)) where.push(`c.nik LIKE ${add(digits + '%')}`);
-    else {
+    const digits = text.replace(/[\s.\-()]/g, '');
+    if (/^\+?\d{4,16}$/.test(digits)) {
+      // Digits: a NIK prefix or part of a phone number (phones compared as digits, +62 read as 0).
+      const raw = digits.replace(/^\+/, '');
+      const phone = raw.replace(/^62/, '0');
+      where.push(digits.startsWith('+')
+        ? `c.phone_norm LIKE ${add(like(phone))}`
+        : `(c.nik LIKE ${add(raw + '%')} OR c.phone_norm LIKE ${add(like(phone))})`);
+    } else {
       const p = add(like(text));
-      where.push(`(c.full_name ILIKE ${p} OR c.skills ILIKE ${p} OR c.city ILIKE ${p})`);
+      where.push(`(c.full_name ILIKE ${p} OR c.skills ILIKE ${p} OR c.city ILIKE ${p} OR c.email ILIKE ${p})`);
     }
   }
+  // Review list for salaries saved before the parser fix: implausibly high or low monthly amounts.
+  if (q.salary_check) where.push(`(c.expected_salary >= ${add(SALARY_REVIEW_HIGH)} OR c.expected_salary < ${add(SALARY_REVIEW_LOW)})`);
   if (q.education) where.push(`c.education = ${add(q.education)}`);
   if (q.city) where.push(`c.city ILIKE ${add(like(String(q.city).trim()))}`);
   if (q.recruiter_id) where.push(`c.created_by = ${add(toInt(q.recruiter_id))}`);
@@ -81,8 +91,9 @@ function buildFilter(q) {
   return { where: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
 }
 
+// Lists carry a masked NIK only (UU PDP: least exposure); the full NIK is on the candidate's own page.
 const LIST_COLUMNS = `
-  c.id, c.nik, c.full_name, to_char(c.birth_date,'YYYY-MM-DD') AS birth_date, c.gender, c.province_code,
+  c.id, left(c.nik, 4) || '••••••••' || right(c.nik, 4) AS nik_masked, c.full_name, to_char(c.birth_date,'YYYY-MM-DD') AS birth_date, c.gender, c.province_code,
   c.phone, c.email, c.city, c.education, c.experience_years, c.skills, c.expected_salary, c.source,
   c.created_at, u.name AS created_by_name,
   COALESCE((SELECT json_agg(json_build_object('job_id', j.id, 'job_title', j.title, 'stage', a.stage) ORDER BY a.created_at)
@@ -107,7 +118,7 @@ const EXPORT_HEADERS = ['NIK', 'Full name', 'Phone', 'Email', 'Current city', 'E
 r.get('/export', wrap(async (req, res) => {
   const { where, params } = buildFilter(req.query);
   const { rows } = await pool.query(
-    `SELECT ${LIST_COLUMNS}, c.notes FROM candidates c LEFT JOIN users u ON u.id=c.created_by
+    `SELECT ${LIST_COLUMNS}, c.nik, c.notes FROM candidates c LEFT JOIN users u ON u.id=c.created_by
      ${where} ORDER BY c.created_at DESC, c.id DESC`, params);
   const lines = [EXPORT_HEADERS.map((h) => csvCell(h)).join(',')];
   for (const c of rows) {
@@ -120,7 +131,7 @@ r.get('/export', wrap(async (req, res) => {
       csvCell(c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; ')),
     ].join(','));
   }
-  console.log(`Export: ${rows.length} candidates by user ${req.user.id} (${req.user.email})`);
+  res.locals.logExtra = { event: 'export', rows: rows.length }; // user id/role come from the request log
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="candidates-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send('﻿' + lines.join('\r\n'));
@@ -168,7 +179,16 @@ async function readSheet(buf) {
     return rows;
   }
   if (buf.length >= 4 && buf.readUInt32BE(0) === 0xd0cf11e0) fail(400, 'Old .xls files are not supported. Save it as .xlsx or CSV.');
-  return parseCsv(buf.toString('utf8'));
+  return parseCsv(decodeText(buf));
+}
+
+// CSVs from Excel are UTF-8 when saved as "CSV UTF-8", but older Excel on Windows saves "CSV" in
+// Windows-1252, where names like "Zoë" or "José" aren't valid UTF-8. Use UTF-8 when the file is valid
+// UTF-8 (or has a BOM); otherwise read it as Windows-1252 so accented letters survive.
+function decodeText(buf) {
+  if (buf.length >= 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)))
+    return new TextDecoder(buf[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(buf); // "Unicode text" export
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); }
 }
 
 const IMPORT_COLS = ['nik', 'full_name', 'birth_date', 'gender', 'province_code', 'phone', 'email', 'city',
@@ -216,15 +236,33 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
   let updated = 0;
   const all = [...byNik.values()];
   await withTx(async (db) => {
-    for (let s = 0; s < all.length; s += BATCH) {
-      const chunk = all.slice(s, s + BATCH);
+    // Writes a batch inside a savepoint. If the database still rejects it (a value we didn't foresee),
+    // the batch is retried row by row so only the offending rows are reported and the rest are saved.
+    const writeChunk = async (chunk, single) => {
+      await db.query('SAVEPOINT chunk');
+      try {
+        const out = await writeRows(db, chunk);
+        await db.query('RELEASE SAVEPOINT chunk');
+        added += out.added; updated += out.updated; errors.push(...out.errors); // counted only once saved
+      } catch (e) {
+        await db.query('ROLLBACK TO SAVEPOINT chunk');
+        if (!e.code || e.code === '40P01') throw e; // not a data problem
+        if (single) { errors.push({ row: chunk[0].rowNo, nik: chunk[0].nik, error: rowError(e) }); return; }
+        for (const c of chunk) await writeChunk([c], true);
+      }
+    };
+    for (let s = 0; s < all.length; s += BATCH) await writeChunk(all.slice(s, s + BATCH), false);
+  });
+  async function writeRows(db, chunk) {
+    const out = { added: 0, updated: 0, errors: [] };
+    {
       const existing = new Set((await db.query('SELECT nik FROM candidates WHERE nik = ANY($1)', [chunk.map((c) => c.nik)]))
         .rows.map((x) => x.nik));
       const inserts = [];
       const updates = [];
       for (const c of chunk) {
         if (existing.has(c.nik)) updates.push(c);
-        else if (!c.full_name) errors.push({ row: c.rowNo, nik: c.nik, error: 'New candidate needs a full name.' });
+        else if (!c.full_name) out.errors.push({ row: c.rowNo, nik: c.nik, error: 'New candidate needs a full name.' });
         else inserts.push(c);
       }
       const arrays = (list) => IMPORT_COLS.map((col) => list.map((c) => (c[col] === undefined ? null : c[col])));
@@ -235,7 +273,7 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
           `INSERT INTO candidates (${IMPORT_COLS.join(',')}, created_by, updated_by)
            SELECT *, $${n + 1}::int, $${n + 1}::int FROM unnest(${unnest}) ON CONFLICT (nik) DO NOTHING`,
           [...arrays(inserts), req.user.id]);
-        added += r1.rowCount;
+        out.added += r1.rowCount;
       }
       if (updates.length) {
         const sets = IMPORT_COLS.filter((c) => c !== 'nik').map((c) => `${c} = COALESCE(v.${c}, c.${c})`).join(', ');
@@ -243,14 +281,24 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
           `UPDATE candidates c SET ${sets}, updated_by = $${n + 1}, updated_at = now()
            FROM unnest(${unnest}) AS v(${IMPORT_COLS.join(',')}) WHERE c.nik = v.nik`,
           [...arrays(updates), req.user.id]);
-        updated += r2.rowCount;
+        out.updated += r2.rowCount;
       }
     }
-  });
+    return out;
+  }
   errors.sort((a, b) => a.row - b.row);
+  res.locals.logExtra = { event: 'import', rows: sheet.length - 1, added, updated, failed: errors.length };
   res.json({ rows: sheet.length - 1, added, updated, duplicates_in_file: duplicatesInFile,
     failed: errors.length, errors: errors.slice(0, 200) });
 }));
+
+// A short, non-technical message for a row the database refused during import.
+function rowError(e) {
+  if (e.code === '22003') return 'A number in this row is too large.';
+  if (e.code === '22P02' || e.code === '22007' || e.code === '22008') return 'A value in this row has the wrong format.';
+  if (e.code === '23514') return 'A value in this row is outside the allowed range.';
+  return 'This row could not be saved (' + e.code + ').';
+}
 
 // ---------- Single candidate ----------
 async function loadCandidate(where, param) {

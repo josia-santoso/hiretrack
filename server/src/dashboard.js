@@ -27,7 +27,7 @@ r.get('/', wrap(async (req, res) => {
             SELECT h.to_stage, COUNT(*)::int n FROM stage_history h
             JOIN applications a ON a.id=h.application_id JOIN jobs j ON j.id=a.job_id
             WHERE h.changed_by=u.id AND ${IN_MONTH('h.changed_at')} AND ${DIV} GROUP BY h.to_stage) s), '{}') AS moves
-       FROM users u WHERE u.role <> 'supervisor' AND ${REC('u.id')} ORDER BY u.name`, p),
+       FROM users u WHERE u.role IN ('ta_business','ta_operational') AND ${REC('u.id')} ORDER BY u.name`, p),
     // MPP targets covering this month: its month, its semester and its year.
     pool.query(
       `${TARGET_SELECT}

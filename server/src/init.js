@@ -5,14 +5,36 @@ const pool = require('./db');
 
 // v4 adds the schedules table; v5 adds reschedule columns (both done by schema.sql, no data changes).
 // v6 adds cancelling and the schedule log; existing planned dates get a "planned" log entry.
-const SCHEMA_VERSION = 6;
+// v7 adds users.token_version (a password or role change ends older sessions), candidates.phone_norm
+// for phone search and schedules.cancel_reason_code; all done by schema.sql.
+const SCHEMA_VERSION = 7;
 
 (async () => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query('CREATE TABLE IF NOT EXISTS schema_version (version INT NOT NULL)');
-    const current = (await client.query('SELECT COALESCE(MAX(version), 1) AS v FROM schema_version')).rows[0].v;
+    let current = (await client.query('SELECT COALESCE(MAX(version), 1) AS v FROM schema_version')).rows[0].v;
+
+    // Safety guard: the v1 -> v2 step drops tables. Never let a missing or emptied version record
+    // trigger that on a database that already has the current structure or holds data.
+    if (current < 2) {
+      const hasNik = (await client.query(`SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'candidates' AND column_name = 'nik'`)).rowCount > 0;
+      if (hasNik) {
+        console.log('Version record missing, but the database already has the current structure: not dropping anything.');
+        current = 2; // later steps are safe to re-run
+      } else {
+        for (const t of ['candidates', 'jobs', 'interviews']) {
+          const exists = (await client.query('SELECT to_regclass($1) AS t', [t])).rows[0].t;
+          const n = exists ? (await client.query(`SELECT COUNT(*)::int AS n FROM ${t}`)).rows[0].n : 0;
+          if (n > 0 && process.env.HIRETRACK_ALLOW_V1_DROP !== 'yes') {
+            throw new Error(`Refusing to upgrade: the old "${t}" table has ${n} row(s) and the v1 -> v2 upgrade would delete them. ` +
+              'Back up the database (pg_dump) first, then run again with HIRETRACK_ALLOW_V1_DROP=yes.');
+          }
+        }
+      }
+    }
 
     if (current < 2) {
       // Version 1 -> 2: candidates now need a NIK and jobs need a division, so the old

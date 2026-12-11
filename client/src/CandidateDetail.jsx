@@ -36,7 +36,7 @@ export default function CandidateDetail({ id, edit, existing }) {
     await api('/applications/' + a.id, { method: 'PUT', body: { stage } });
     setPlanning(['screening', 'interview', 'offer'].includes(stage) ? { application_id: a.id, stage } : null);
   });
-  const cancelPlan = (s) => act(() => cancelSchedule(s));
+  const cancelPlan = async (s, r) => { await cancelSchedule(s, r); reload(); };
   const removeApp = (a) => confirm(`Remove ${c.full_name} from ${a.job_title}? Its stage history is deleted too.`) &&
     act(() => api('/applications/' + a.id, { method: 'DELETE' }));
   const remove = async () => {
@@ -108,7 +108,7 @@ export default function CandidateDetail({ id, edit, existing }) {
                     {canProcess
                       ? <Select value={a.stage} onChange={(v) => move(a, v)} options={STAGES} aria-label="Stage" className={'stage ' + a.stage} />
                       : <Tag v={a.stage} />}
-                    {canProcess && <button type="button" onClick={() => setPlanning({ application_id: a.id, stage: a.stage })}>Plan date</button>}
+                    {canProcess && a.stage !== 'hired' && a.stage !== 'rejected' && <button type="button" onClick={() => setPlanning({ application_id: a.id, stage: a.stage })}>Plan date</button>}
                     {user.role === 'admin' && <button className="link danger" title="Remove from pipeline" onClick={() => removeApp(a)}>×</button>}
                     {planned.length > 0 && (
                       <ul className="agenda">

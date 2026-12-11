@@ -21,7 +21,7 @@ export default function Dashboard() {
       <div className="filter-row panel">
         <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Month" />
         <Select value={division} onChange={setDivision} options={divisions.map((x) => [x.id, x.name])} empty="All divisions" aria-label="Division" />
-        <Select value={recruiter} onChange={setRecruiter} options={users.filter((u) => u.role !== 'supervisor').map((u) => [u.id, u.name])} empty="All recruiters" aria-label="Recruiter" />
+        <Select value={recruiter} onChange={setRecruiter} options={users.filter((u) => u.role.startsWith('ta_')).map((u) => [u.id, u.name])} empty="All recruiters" aria-label="Recruiter" />
         {loading && <span className="muted small">Updating…</span>}
       </div>
       {error && <p className="error">{error}</p>}
@@ -178,7 +178,7 @@ function Body({ d }) {
           <div className="scroll flat">
             <table className="cards">
               <thead>
-                <tr><th>Recruiter</th><th>New candidates</th>{STAGES.map((st) => <th key={st}>{st === 'applied' ? 'Added to pipeline' : 'To ' + label(st)}</th>)}</tr>
+                <tr><th>Recruiter</th><th>New candidates</th>{STAGES.map((st) => <th key={st}>{st === 'applied' ? 'Added to pipeline' : 'Moved to ' + label(st)}</th>)}</tr>
               </thead>
               <tbody>
                 {d.recruiters.map((u) => (

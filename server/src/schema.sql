@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT users_role_check CHECK (role IN ('admin','ta_business','ta_operational','supervisor')),
   created_at TIMESTAMPTZ DEFAULT now()
 );
+-- Bumped on password or role change; tokens carrying an older number stop working (v7).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS divisions (
   id SERIAL PRIMARY KEY,
@@ -70,6 +72,11 @@ CREATE INDEX IF NOT EXISTS candidates_name_trgm ON candidates USING gin (full_na
 CREATE INDEX IF NOT EXISTS candidates_skills_trgm ON candidates USING gin (skills gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_city_trgm ON candidates USING gin (city gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_nik_prefix ON candidates (nik bpchar_pattern_ops);
+-- Phone digits only, with +62 / 62 written as 0, so "0812-3456-7890" and "+62 812 3456 7890" match (v7).
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS phone_norm TEXT
+  GENERATED ALWAYS AS (NULLIF(regexp_replace(regexp_replace(phone, '[^0-9]', '', 'g'), '^62', '0'), '')) STORED;
+CREATE INDEX IF NOT EXISTS candidates_phone_trgm ON candidates USING gin (phone_norm gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS candidates_email_trgm ON candidates USING gin (email gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS candidates_education_idx ON candidates (education);
 CREATE INDEX IF NOT EXISTS candidates_created_idx ON candidates (created_by, created_at);
 
@@ -121,7 +128,8 @@ ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','cancelled'));
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_by INT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
-ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason TEXT;          -- optional note
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason_code TEXT;     -- CANCEL_REASONS in shared/hr.mjs (v7)
 
 -- Log of everything that happened to a planned date, written automatically by the server.
 CREATE TABLE IF NOT EXISTS schedule_events (

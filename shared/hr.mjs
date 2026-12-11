@@ -36,6 +36,61 @@ export const PROVINCES = {
 
 const pad = (n) => String(n).padStart(2, '0');
 
+// Why a planned date was cancelled (one click). "other" needs a short note.
+export const CANCEL_REASONS = [
+  ['candidate_asked', 'Candidate asked to cancel'],
+  ['candidate_unreachable', "Couldn't reach the candidate"],
+  ['interviewer_unavailable', 'Interviewer unavailable'],
+  ['position_on_hold', 'Position on hold or filled'],
+  ['planned_by_mistake', 'Planned by mistake'],
+  ['other', 'Other'],
+];
+export const cancelReasonLabel = (code) => (CANCEL_REASONS.find(([c]) => c === code) || [, code])[1];
+
+// Monthly expected salary limits used for validation and the "suspicious salaries" review list.
+export const SALARY_MAX = 10_000_000_000;      // anything above is certainly a typo
+export const SALARY_REVIEW_HIGH = 100_000_000; // >= Rp 100 juta/month: worth a human check
+export const SALARY_REVIEW_LOW = 100_000;      // <  Rp 100 ribu/month: worth a human check
+
+/**
+ * Reads a rupiah amount written the Indonesian or the English way.
+ * "Rp 5.000.000,00" -> 5000000 · "7,5 juta" -> 7500000 · "5jt" -> 5000000 · "750 ribu" -> 750000
+ * "5,000,000.00" -> 5000000 · "5000000" -> 5000000. Returns null for empty input, NaN if unreadable.
+ */
+export function parseIDR(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.round(raw) : NaN;
+  let s = String(raw).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  s = s.replace(/\b(rp|idr)\.?/g, '').replace(/(\/\s*|per\s*)(bulan|bln|month|mo)\b/g, '').replace(/[.,]-$/, '').trim();
+  let mult = 1;
+  const unit = s.match(/(juta|jt|million|mio|ribu|rb|k)\.?\s*$/);
+  if (unit) {
+    mult = /^(ribu|rb|k)$/.test(unit[1]) ? 1e3 : 1e6;
+    s = s.slice(0, unit.index).trim();
+  }
+  s = s.replace(/\s/g, '');
+  if (!/^\d[\d.,]*$/.test(s)) return NaN;
+  const dots = (s.match(/\./g) || []).length;
+  const commas = (s.match(/,/g) || []).length;
+  let num;
+  if (dots && commas) {
+    // Both used: whichever comes last is the decimal separator.
+    const dec = s.lastIndexOf(',') > s.lastIndexOf('.') ? ',' : '.';
+    num = s.split(dec === ',' ? '.' : ',').join('').replace(dec, '.');
+  } else if (dots + commas === 0) {
+    num = s;
+  } else {
+    const sep = dots ? '.' : ',';
+    const parts = s.split(sep);
+    // "5.000.000" (several) or "5.000" (exactly 3 digits after) are thousands; "7,5" / "7.25" are decimals.
+    const thousands = parts.length > 2 || parts[1].length === 3;
+    num = thousands ? parts.join('') : parts.join('.');
+  }
+  const n = Number(num);
+  return Number.isFinite(n) ? Math.round(n * mult) : NaN;
+}
+
 /** Age in whole years on `today` for a 'YYYY-MM-DD' birth date. */
 export function ageFrom(birthDate, today = new Date()) {
   if (!birthDate) return null;
@@ -165,10 +220,10 @@ export function parseCv(text) {
     if (items.length) out.skills = items.join(', ');
   }
 
-  const sal = t.match(/(?:expected\s*salary|salary\s*expectation|ekspektasi\s*gaji|gaji\s*(?:yang\s*)?diharapkan)[^\d\n]{0,25}(\d[\d.,]*)\s*(juta|jt|million|mio)?/i);
+  const sal = t.match(/(?:expected\s*salary|salary\s*expectation|ekspektasi\s*gaji|gaji\s*(?:yang\s*)?diharapkan)[^\d\n]{0,25}(\d[\d.,]*\s*(?:juta|jt|million|mio|ribu|rb)?)/i);
   if (sal) {
-    const v = sal[2] ? Math.round(toNumber(sal[1]) * 1e6) : Number(sal[1].replace(/\D/g, ''));
-    if (v > 0) out.expected_salary = v;
+    const v = parseIDR(sal[1]);
+    if (v > 0 && v <= SALARY_MAX) out.expected_salary = v;
   }
   return out;
 }

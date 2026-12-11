@@ -3,19 +3,21 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const { ROLES } = require('../../shared/hr.mjs');
+const { requestLog, log } = require('./log');
 const { wrap, sendError, sign, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 
 if (!process.env.JWT_SECRET) {
-  console.error('JWT_SECRET is not set. Add it to server/.env (see .env.example).');
+  log.error({ msg: 'JWT_SECRET is not set. Add it to server/.env (see .env.example).' });
   process.exit(1);
 }
 if (process.env.JWT_SECRET === 'change-me-to-a-long-random-string' || process.env.JWT_SECRET.length < 32)
-  console.warn('Warning: JWT_SECRET is the example value or shorter than 32 characters. Use a long random string.');
+  log.warn({ msg: 'JWT_SECRET is the example value or shorter than 32 characters. Use a long random string.' });
 
 const app = express();
 // The Vite dev server proxies /api, so browsers never need cross-origin access by default.
 // Set CORS_ORIGIN (comma-separated) only if the client is served from another origin.
 const corsOrigins = (process.env.CORS_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
+app.use(requestLog);
 app.use(cors({ origin: corsOrigins.length ? corsOrigins : false }), express.json({ limit: '1mb' }));
 // Personal data (UU PDP): never let browsers or proxies cache API responses.
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
@@ -92,8 +94,10 @@ users.use(auth);
 const adminOnly = requireRole('admin');
 const checkRole = (role) => (role === undefined || role === null || role === '' || ROLES[role] ? role : fail(400, 'Unknown role.'));
 
-users.get('/', wrap(async (_req, res) =>
-  res.json((await pool.query('SELECT id,name,email,role,created_at FROM users ORDER BY name')).rows)));
+// Everyone needs names for filters and "added by"; only admins see emails.
+users.get('/', wrap(async (req, res) => res.json((await pool.query(req.user.role === 'admin'
+  ? 'SELECT id,name,email,role,created_at FROM users ORDER BY name'
+  : 'SELECT id,name,role FROM users ORDER BY name')).rows)));
 users.post('/', adminOnly, wrap(async (req, res) => {
   const { name, email, password, role = 'ta_business' } = req.body;
   if (!name || !email || !password) fail(400, 'Name, email and password are required.');
@@ -117,7 +121,9 @@ users.put('/:id', adminOnly, wrap(async (req, res) => {
     }
     return (await db.query(
       `UPDATE users SET name=COALESCE($1,name), email=COALESCE($2,email), role=COALESCE($3,role),
-       password_hash=COALESCE($4,password_hash) WHERE id=$5 RETURNING id,name,email,role`,
+       password_hash=COALESCE($4,password_hash),
+       token_version = token_version + CASE WHEN $4::text IS NOT NULL OR $3::text IS DISTINCT FROM NULL AND $3::text <> role THEN 1 ELSE 0 END
+       WHERE id=$5 RETURNING id,name,email,role`,
       [clean(name), clean(email) && String(email).toLowerCase().trim(), clean(role), hash, toInt(req.params.id)])).rows[0];
   });
   row ? res.json(row) : fail(404, 'Not found.');
@@ -149,4 +155,4 @@ app.use((err, _req, res, _next) => {
   sendError(res, err);
 });
 
-app.listen(process.env.PORT || 4000, () => console.log('API running on port ' + (process.env.PORT || 4000)));
+app.listen(process.env.PORT || 4000, () => log.info({ msg: 'API running on port ' + (process.env.PORT || 4000) }));

@@ -4,6 +4,7 @@ import { CATEGORIES, EDUCATION, STAGES, canManageCategory, canProcessPipeline } 
 import { useApp, useLoad, Tag, Link, Select, Field, go, label, fmtDate } from './ui.jsx';
 import { ScheduleForm, fmtWhen } from './Schedule.jsx';
 
+const FINISHED = ['hired', 'rejected']; // nothing left to plan for these
 const myCategories = (role) => CATEGORIES.filter((c) => canManageCategory(role, c));
 
 export default function Jobs() {
@@ -199,7 +200,9 @@ export function JobDetail({ id, edit }) {
                           location: a.next_location, note: a.next_note, full_name: a.full_name,
                         })}>Reschedule</button>
                       )}
-                      <button type="button" className="link" onClick={() => setPlanning({ application_id: a.id, stage: a.stage, full_name: a.full_name })}>Plan date</button>
+                      {!FINISHED.includes(a.stage) && (
+                        <button type="button" className="link" onClick={() => setPlanning({ application_id: a.id, stage: a.stage, full_name: a.full_name })}>Plan date</button>
+                      )}
                     </span>
                   )}
                 </div>

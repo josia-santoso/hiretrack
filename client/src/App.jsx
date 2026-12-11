@@ -80,7 +80,7 @@ export default function App() {
   else if (section === 'jobs') page = <Jobs />;
   else if (section === 'mpp') page = <Mpp />;
   else if (section === 'schedule') page = <Schedule />;
-  else if (section === 'users') page = (
+  else if (section === 'users' && user.role === 'admin') page = (
     <Resource title="Users" noun="user" path="users" canEdit={user.role === 'admin'} onChange={reloadLookups}
       fields={[
         { name: 'name', label: 'Name', required: true },
@@ -105,7 +105,7 @@ export default function App() {
             <button className="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>Menu</button>
           </div>
           <div className={'links' + (menuOpen ? ' open' : '')}>
-            {NAV.map(([k, t]) => (
+            {NAV.filter(([k]) => k !== 'users' || user.role === 'admin').map(([k, t]) => (
               <a key={k} href={'#/' + k} className={section === k ? 'active' : ''}>{t}</a>
             ))}
             <div className="spacer" />

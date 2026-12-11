@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
-import { canProcessPipeline } from '../../shared/hr.mjs';
+import { canProcessPipeline, CANCEL_REASONS, cancelReasonLabel } from '../../shared/hr.mjs';
 import { useApp, useLoad, Select, Field, Tag, Link, label, fmtDateTime } from './ui.jsx';
 
 const PLANNABLE = ['screening', 'interview', 'offer'];
@@ -69,8 +69,12 @@ export function ScheduleForm({ initial, who, onDone, onCancel }) {
   );
 }
 
-/** One planned item, as a line. */
+/**
+ * One planned item, as a line. `onCancel(s, { reason_code, reason })` is called after the inline
+ * confirmation (a click on a reason, plus a note for "Other"); it may return a promise.
+ */
 export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, onCancel }) {
+  const [confirming, setConfirming] = useState(false);
   const n = new Date();
   const past = s.starts_at < `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`;
   const cancelled = s.status === 'cancelled';
@@ -93,7 +97,8 @@ export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, o
         )}
         {cancelled ? (
           <div className="cancel-note small">
-            Cancelled by {s.cancelled_by_name || 'a removed user'} on {fmtDateTime(s.cancelled_at)}{s.cancel_reason && <> · {s.cancel_reason}</>}
+            Cancelled by {s.cancelled_by_name || 'a removed user'} on {fmtDateTime(s.cancelled_at)}
+            {s.cancel_reason_code && <> · {cancelReasonLabel(s.cancel_reason_code)}</>}{s.cancel_reason && <> · {s.cancel_reason}</>}
           </div>
         ) : (
           <div className="muted small">
@@ -101,25 +106,49 @@ export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, o
           </div>
         )}
       </span>
-      {!cancelled && (onEdit || onCancel) && (
+      {!cancelled && !confirming && (onEdit || onCancel) && (
         <span className="actions tight">
           {onEdit && <button type="button" onClick={() => onEdit(s)}>Reschedule</button>}
-          {onCancel && <button type="button" className="danger" onClick={() => onCancel(s)}>Cancel</button>}
+          {onCancel && <button type="button" className="danger" onClick={() => setConfirming(true)}>Cancel</button>}
         </span>
       )}
+      {confirming && !cancelled && <CancelConfirm s={s} onBack={() => setConfirming(false)} onConfirm={(r) => onCancel(s, r)} />}
     </li>
   );
 }
 
-/** Asks for confirmation and an optional reason, then cancels. Returns false if the user backed out. */
-export const cancelSchedule = async (s) => {
-  const reason = prompt(
-    `Cancel the ${label(s.stage)} for ${s.full_name} on ${fmtWhen(s.starts_at)}?\n` +
-    'It stays on the calendar and in the history as cancelled.\n\nReason (optional):', '');
-  if (reason === null) return false;
-  await api(`/schedule/${s.id}/cancel`, { method: 'POST', body: { reason } });
-  return true;
-};
+/** Inline "are you sure" with one-click reasons; works on touch screens, unlike a browser prompt. */
+function CancelConfirm({ s, onBack, onConfirm }) {
+  const [code, setCode] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const ready = code && (code !== 'other' || note.trim());
+  const go = async () => {
+    setBusy(true); setMsg('');
+    try { await onConfirm({ reason_code: code, reason: note.trim() }); } catch (e) { setMsg(e.message); setBusy(false); }
+  };
+  return (
+    <div className="cancel-confirm" role="group" aria-label={`Cancel the ${label(s.stage)}`}>
+      <p className="small"><strong>Cancel this {label(s.stage).toLowerCase()}?</strong> It stays on the calendar and in the history as cancelled. Why?</p>
+      <div className="chips">
+        {CANCEL_REASONS.map(([c, text]) => (
+          <button key={c} type="button" className={'chip' + (code === c ? ' on' : '')} aria-pressed={code === c} onClick={() => setCode(c)}>{text}</button>
+        ))}
+      </div>
+      <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} aria-label="Note"
+        placeholder={code === 'other' ? 'What happened? (required)' : 'Note (optional)'} />
+      {msg && <p className="error">{msg}</p>}
+      <div className="actions tight">
+        <button type="button" className="danger" disabled={!ready || busy} onClick={go}>{busy ? 'Cancelling…' : 'Cancel date'}</button>
+        <button type="button" onClick={onBack} disabled={busy}>Keep it</button>
+      </div>
+    </div>
+  );
+}
+
+/** Cancels a planned date with a reason code and optional note. */
+export const cancelSchedule = (s, r) => api(`/schedule/${s.id}/cancel`, { method: 'POST', body: r });
 
 const LAYERS = [['planned', 'Planned'], ['activity', 'Stage changes'], ['deadlines', 'Job closing dates']];
 
@@ -130,7 +159,8 @@ export default function Schedule() {
   const [selected, setSelected] = useState(today);
   const [division, setDivision] = useState('');
   const [recruiter, setRecruiter] = useState('');
-  const [show, setShow] = useState({ planned: true, activity: true, deadlines: true });
+  // Stage changes bury planned interviews in busy months, so recruiters start with that layer off.
+  const [show, setShow] = useState({ planned: true, activity: !user.role.startsWith('ta_'), deadlines: true });
   const [tick, setTick] = useState(0);
 
   // Weeks (Mon–Sun) covering the month.
@@ -232,9 +262,10 @@ function DayPanel({ date, filters, show, canEdit, onChanged }) {
   const [msg, setMsg] = useState('');
   useEffect(() => setEditing(null), [date]);
 
-  const remove = async (s) => { // cancel (planned dates are never deleted)
+  const remove = async (s, r) => { // cancel (planned dates are never deleted)
     setMsg('');
-    try { if (await cancelSchedule(s)) onChanged(); } catch (e) { setMsg(e.message); }
+    await cancelSchedule(s, r); // errors are shown inside the confirm box
+    onChanged();
   };
 
   return (
