@@ -36,6 +36,17 @@ export const PROVINCES = {
 
 const pad = (n) => String(n).padStart(2, '0');
 
+// Why a planned date was cancelled (one click). "other" needs a short note.
+export const CANCEL_REASONS = [
+  ['candidate_asked', 'Candidate asked to cancel'],
+  ['candidate_unreachable', "Couldn't reach the candidate"],
+  ['interviewer_unavailable', 'Interviewer unavailable'],
+  ['position_on_hold', 'Position on hold or filled'],
+  ['planned_by_mistake', 'Planned by mistake'],
+  ['other', 'Other'],
+];
+export const cancelReasonLabel = (code) => (CANCEL_REASONS.find(([c]) => c === code) || [, code])[1];
+
 // Monthly expected salary limits used for validation and the "suspicious salaries" review list.
 export const SALARY_MAX = 10_000_000_000;      // anything above is certainly a typo
 export const SALARY_REVIEW_HIGH = 100_000_000; // >= Rp 100 juta/month: worth a human check

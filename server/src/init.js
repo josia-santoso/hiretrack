@@ -5,8 +5,8 @@ const pool = require('./db');
 
 // v4 adds the schedules table; v5 adds reschedule columns (both done by schema.sql, no data changes).
 // v6 adds cancelling and the schedule log; existing planned dates get a "planned" log entry.
-// v7 adds users.token_version (a password or role change ends older sessions) and candidates.phone_norm
-// for phone search; both are done by schema.sql.
+// v7 adds users.token_version (a password or role change ends older sessions), candidates.phone_norm
+// for phone search and schedules.cancel_reason_code; all done by schema.sql.
 const SCHEMA_VERSION = 7;
 
 (async () => {

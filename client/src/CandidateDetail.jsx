@@ -36,7 +36,7 @@ export default function CandidateDetail({ id, edit, existing }) {
     await api('/applications/' + a.id, { method: 'PUT', body: { stage } });
     setPlanning(['screening', 'interview', 'offer'].includes(stage) ? { application_id: a.id, stage } : null);
   });
-  const cancelPlan = (s) => act(() => cancelSchedule(s));
+  const cancelPlan = async (s, r) => { await cancelSchedule(s, r); reload(); };
   const removeApp = (a) => confirm(`Remove ${c.full_name} from ${a.job_title}? Its stage history is deleted too.`) &&
     act(() => api('/applications/' + a.id, { method: 'DELETE' }));
   const remove = async () => {

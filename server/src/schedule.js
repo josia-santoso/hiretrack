@@ -1,7 +1,7 @@
 // Schedule calendar: planned dates for pipeline steps, plus what actually happened (stage changes)
 // and job closing dates. Times are in APP_TIMEZONE (the database session time zone).
 const express = require('express');
-const { canProcessPipeline } = require('../../shared/hr.mjs');
+const { canProcessPipeline, CANCEL_REASONS, cancelReasonLabel } = require('../../shared/hr.mjs');
 const { wrap, auth, fail, clean, toInt, withTx, pool } = require('./http');
 
 const r = express.Router();
@@ -17,7 +17,7 @@ const PLANNED_SELECT = `
          a.stage AS current_stage, c.id AS candidate_id, c.full_name, j.id AS job_id, j.title AS job_title,
          d.name AS division_name, cu.name AS created_by_name, uu.name AS updated_by_name,
          to_char(s.previous_starts_at, 'YYYY-MM-DD"T"HH24:MI') AS previous_starts_at, s.reschedule_count, s.reschedule_reason,
-         s.status, s.cancelled_at, s.cancel_reason, xu.name AS cancelled_by_name
+         s.status, s.cancelled_at, s.cancel_reason, s.cancel_reason_code, xu.name AS cancelled_by_name
   FROM schedules s JOIN applications a ON a.id=s.application_id JOIN candidates c ON c.id=a.candidate_id
   JOIN jobs j ON j.id=a.job_id JOIN divisions d ON d.id=j.division_id
   LEFT JOIN users cu ON cu.id=s.created_by LEFT JOIN users uu ON uu.id=s.updated_by
@@ -143,15 +143,20 @@ r.put('/:id', wrap(async (req, res) => {
 r.post('/:id/cancel', wrap(async (req, res) => {
   mustProcess(req.user);
   const id = toInt(req.params.id);
-  const reason = clean(String(req.body.reason ?? '').trim());
+  const code = String(req.body.reason_code || '');
+  if (!CANCEL_REASONS.some(([c]) => c === code)) fail(400, 'Pick a reason for cancelling.');
+  const reason = clean(String(req.body.reason ?? '').trim().slice(0, 300));
+  if (code === 'other' && !reason) fail(400, 'Please add a short note for "Other".');
+  // The log shows the reason in words, plus the note if there is one.
+  const logged = [cancelReasonLabel(code), reason].filter(Boolean).join(' · ');
   await withTx(async (db) => {
     const cur = (await db.query('SELECT status FROM schedules WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!cur) fail(404, 'Schedule not found.');
     if (cur.status === 'cancelled') fail(409, 'This date is already cancelled.');
     await db.query(
-      `UPDATE schedules SET status='cancelled', cancelled_by=$2, cancelled_at=now(), cancel_reason=$3,
-         updated_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id, reason]);
-    await logEvent(db, id, 'cancelled', req.user.id, reason);
+      `UPDATE schedules SET status='cancelled', cancelled_by=$2, cancelled_at=now(), cancel_reason=$3, cancel_reason_code=$4,
+         updated_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id, reason, code]);
+    await logEvent(db, id, 'cancelled', req.user.id, logged);
   });
   res.json(await loadOne(id));
 }));

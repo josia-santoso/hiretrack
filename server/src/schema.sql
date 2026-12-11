@@ -128,7 +128,8 @@ ALTER TABLE schedules ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','cancelled'));
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_by INT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
-ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason TEXT;          -- optional note
+ALTER TABLE schedules ADD COLUMN IF NOT EXISTS cancel_reason_code TEXT;     -- CANCEL_REASONS in shared/hr.mjs (v7)
 
 -- Log of everything that happened to a planned date, written automatically by the server.
 CREATE TABLE IF NOT EXISTS schedule_events (
