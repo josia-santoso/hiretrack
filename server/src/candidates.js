@@ -131,7 +131,7 @@ r.get('/export', wrap(async (req, res) => {
       csvCell(c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; ')),
     ].join(','));
   }
-  console.log(`Export: ${rows.length} candidates by user ${req.user.id} (${req.user.email})`);
+  res.locals.logExtra = { event: 'export', rows: rows.length }; // user id/role come from the request log
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="candidates-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send('﻿' + lines.join('\r\n'));
@@ -179,7 +179,16 @@ async function readSheet(buf) {
     return rows;
   }
   if (buf.length >= 4 && buf.readUInt32BE(0) === 0xd0cf11e0) fail(400, 'Old .xls files are not supported. Save it as .xlsx or CSV.');
-  return parseCsv(buf.toString('utf8'));
+  return parseCsv(decodeText(buf));
+}
+
+// CSVs from Excel are UTF-8 when saved as "CSV UTF-8", but older Excel on Windows saves "CSV" in
+// Windows-1252, where names like "Zoë" or "José" aren't valid UTF-8. Use UTF-8 when the file is valid
+// UTF-8 (or has a BOM); otherwise read it as Windows-1252 so accented letters survive.
+function decodeText(buf) {
+  if (buf.length >= 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)))
+    return new TextDecoder(buf[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(buf); // "Unicode text" export
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); }
 }
 
 const IMPORT_COLS = ['nik', 'full_name', 'birth_date', 'gender', 'province_code', 'phone', 'email', 'city',
@@ -278,6 +287,7 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
     return out;
   }
   errors.sort((a, b) => a.row - b.row);
+  res.locals.logExtra = { event: 'import', rows: sheet.length - 1, added, updated, failed: errors.length };
   res.json({ rows: sheet.length - 1, added, updated, duplicates_in_file: duplicatesInFile,
     failed: errors.length, errors: errors.slice(0, 200) });
 }));

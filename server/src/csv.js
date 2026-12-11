@@ -1,9 +1,11 @@
-// Minimal CSV reader/writer (RFC 4180, comma or semicolon separated).
+// Minimal CSV reader/writer (RFC 4180; comma, semicolon or tab separated).
 
 function parseCsv(text) {
   text = text.replace(/^﻿/, '');
   const firstLine = text.slice(0, text.indexOf('\n') >>> 0);
-  const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+  // The separator is whichever of comma, semicolon or tab appears most in the header row.
+  const count = (c) => firstLine.split(c).length - 1;
+  const sep = [',', ';', '\t'].reduce((best, c) => (count(c) > count(best) ? c : best), ',');
   const rows = [];
   let row = [];
   let cell = '';
