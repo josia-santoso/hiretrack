@@ -3,19 +3,21 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const { ROLES } = require('../../shared/hr.mjs');
+const { requestLog, log } = require('./log');
 const { wrap, sendError, sign, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 
 if (!process.env.JWT_SECRET) {
-  console.error('JWT_SECRET is not set. Add it to server/.env (see .env.example).');
+  log.error({ msg: 'JWT_SECRET is not set. Add it to server/.env (see .env.example).' });
   process.exit(1);
 }
 if (process.env.JWT_SECRET === 'change-me-to-a-long-random-string' || process.env.JWT_SECRET.length < 32)
-  console.warn('Warning: JWT_SECRET is the example value or shorter than 32 characters. Use a long random string.');
+  log.warn({ msg: 'JWT_SECRET is the example value or shorter than 32 characters. Use a long random string.' });
 
 const app = express();
 // The Vite dev server proxies /api, so browsers never need cross-origin access by default.
 // Set CORS_ORIGIN (comma-separated) only if the client is served from another origin.
 const corsOrigins = (process.env.CORS_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
+app.use(requestLog);
 app.use(cors({ origin: corsOrigins.length ? corsOrigins : false }), express.json({ limit: '1mb' }));
 // Personal data (UU PDP): never let browsers or proxies cache API responses.
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
@@ -153,4 +155,4 @@ app.use((err, _req, res, _next) => {
   sendError(res, err);
 });
 
-app.listen(process.env.PORT || 4000, () => console.log('API running on port ' + (process.env.PORT || 4000)));
+app.listen(process.env.PORT || 4000, () => log.info({ msg: 'API running on port ' + (process.env.PORT || 4000) }));

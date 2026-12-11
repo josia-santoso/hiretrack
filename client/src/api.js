@@ -9,7 +9,8 @@ async function check(res) {
   if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && token) { setToken(null); location.reload(); }
-  const err = new Error(data.error || 'Something went wrong.');
+  // A server error carries a reference the admin can look up in the server log.
+  const err = new Error((data.error || 'Something went wrong.') + (data.request_id ? ` (reference ${data.request_id})` : ''));
   Object.assign(err, data, { status: res.status });
   throw err;
 }

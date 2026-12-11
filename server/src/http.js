@@ -1,6 +1,7 @@
 // Shared request helpers: errors, auth, roles, transactions.
 const jwt = require('jsonwebtoken');
 const pool = require('./db');
+const { log } = require('./log');
 
 class HttpError extends Error {
   constructor(status, message, extra) {
@@ -26,9 +27,11 @@ const PG_ERRORS = {
 function sendError(res, e) {
   if (res.headersSent) return;
   if (e instanceof HttpError) return res.status(e.status).json({ error: e.message, ...e.extra });
-  console.error(e);
   const msg = PG_ERRORS[e.code];
-  res.status(msg ? 400 : 500).json({ error: msg || 'Server error' });
+  const request_id = res.locals?.requestId;
+  // Only the error message and code: Postgres "detail" can contain the offending (personal) value.
+  log.error({ request_id, err: e.message, pg_code: e.code, stack: msg ? undefined : e.stack?.split('\n').slice(1, 4).join(' | ') });
+  res.status(msg ? 400 : 500).json(msg ? { error: msg } : { error: 'Server error', request_id });
 }
 
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => sendError(res, e));
