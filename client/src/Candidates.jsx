@@ -4,7 +4,7 @@ import { ageFrom, EDUCATION, STAGES, canEditCandidates } from '../../shared/hr.m
 import CandidateForm from './CandidateForm.jsx';
 import { useApp, useLoad, Tag, Link, Select, Pager, go, label } from './ui.jsx';
 
-const NO_FILTERS = { q: '', education: '', city: '', stage: '', job_id: '', division_id: '', recruiter_id: '' };
+const NO_FILTERS = { q: '', education: '', city: '', stage: '', job_id: '', division_id: '', recruiter_id: '', salary_check: '' };
 // Keep NIKs out of shoulder-surfing range in lists; the full NIK is on the candidate's page.
 const maskNik = (n) => n.slice(0, 4) + '••••••••' + n.slice(12);
 
@@ -74,6 +74,8 @@ export default function Candidates() {
             options={divisions.map((d) => [d.id, d.name])} />
           <Select value={filters.recruiter_id} onChange={(v) => setFilter('recruiter_id', v)} empty="Added by anyone" aria-label="Added by"
             options={users.filter((u) => u.role !== 'supervisor').map((u) => [u.id, u.name])} />
+          {canEdit && <Select value={filters.salary_check} onChange={(v) => setFilter('salary_check', v)} empty="Any salary" aria-label="Salary"
+            options={[['1', 'Salary needs checking']]} />}
           {(active > 0 || filters.q) && <button className="link" onClick={() => { setFilters(NO_FILTERS); setQ(''); setPage(1); }}>Clear all</button>}
         </div>
       </div>
@@ -87,7 +89,7 @@ export default function Candidates() {
           ) : (
             <div className="scroll">
               <table className="cards">
-                <thead><tr><th>Name</th><th>NIK</th><th>Age</th><th>City</th><th>Education</th><th>Exp.</th><th>Pipelines</th><th>Added by</th></tr></thead>
+                <thead><tr><th>Name</th><th>NIK</th><th>Age</th><th>City</th><th>Education</th><th>Exp.</th><th>Pipelines</th>{filters.salary_check && <th>Expected salary</th>}<th>Added by</th></tr></thead>
                 <tbody>
                   {list.data.rows.map((c) => (
                     <tr key={c.id} onClick={() => go('candidates/' + c.id)} className="clickable">
@@ -100,6 +102,7 @@ export default function Candidates() {
                       <td data-label="Pipelines" className="wrap">
                         {c.pipelines.length ? c.pipelines.map((p) => <Tag key={p.job_id} v={p.stage}>{p.job_title}: {label(p.stage)}</Tag>) : '—'}
                       </td>
+                      {filters.salary_check && <td data-label="Expected salary" className="num">Rp {Number(c.expected_salary).toLocaleString('id-ID')}</td>}
                       <td data-label="Added by">{c.created_by_name || '—'}</td>
                     </tr>
                   ))}

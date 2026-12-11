@@ -1,7 +1,7 @@
 // Candidate database: search, CRUD keyed by NIK, CSV/Excel import, CSV export.
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { parseNik, normalizeEducation, ageFrom, PROVINCES } = require('../../shared/hr.mjs');
+const { parseNik, normalizeEducation, ageFrom, PROVINCES, parseIDR, SALARY_MAX, SALARY_REVIEW_HIGH, SALARY_REVIEW_LOW } = require('../../shared/hr.mjs');
 const { wrap, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 const { parseCsv, csvCell } = require('./csv');
 const { PLANNED_SELECT, EVENTS_SELECT } = require('./schedule');
@@ -22,10 +22,11 @@ function numberOrNull(v, label) {
   return n;
 }
 function salaryOrNull(v) {
-  if (v === null || v === undefined || v === '') return null;
-  const digits = String(v).replace(/\D/g, '');
-  if (!digits) fail(400, 'Expected salary must be a number.');
-  return Number(digits);
+  const n = parseIDR(v);
+  if (n === null) return null;
+  if (!Number.isFinite(n) || n < 0) fail(400, `Expected salary "${v}" isn't a readable amount (e.g. 5000000, Rp 5.000.000 or 7,5 juta).`);
+  if (n > SALARY_MAX) fail(400, `Expected salary "${v}" is too large for a monthly salary.`);
+  return n;
 }
 
 // Turns request/import values into database values. `partial` leaves out absent fields.
@@ -68,6 +69,8 @@ function buildFilter(q) {
       where.push(`(c.full_name ILIKE ${p} OR c.skills ILIKE ${p} OR c.city ILIKE ${p})`);
     }
   }
+  // Review list for salaries saved before the parser fix: implausibly high or low monthly amounts.
+  if (q.salary_check) where.push(`(c.expected_salary >= ${add(SALARY_REVIEW_HIGH)} OR c.expected_salary < ${add(SALARY_REVIEW_LOW)})`);
   if (q.education) where.push(`c.education = ${add(q.education)}`);
   if (q.city) where.push(`c.city ILIKE ${add(like(String(q.city).trim()))}`);
   if (q.recruiter_id) where.push(`c.created_by = ${add(toInt(q.recruiter_id))}`);
