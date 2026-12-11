@@ -112,7 +112,7 @@ export function PlannedItem({ s, showCandidate = true, showJob = true, onEdit, o
           {onCancel && <button type="button" className="danger" onClick={() => setConfirming(true)}>Cancel</button>}
         </span>
       )}
-      {confirming && <CancelConfirm s={s} onBack={() => setConfirming(false)} onConfirm={(r) => onCancel(s, r)} />}
+      {confirming && !cancelled && <CancelConfirm s={s} onBack={() => setConfirming(false)} onConfirm={(r) => onCancel(s, r)} />}
     </li>
   );
 }
