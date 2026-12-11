@@ -15,11 +15,12 @@ const PAGE_SIZE = 50;
 // ---------- Field handling ----------
 const TEXT_FIELDS = ['full_name', 'phone', 'email', 'city', 'education', 'skills', 'source', 'notes'];
 
-function numberOrNull(v, label) {
+function numberOrNull(v, label, max) {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(',', '.'));
+  const n = Number(String(v).trim().replace(',', '.'));
   if (!Number.isFinite(n) || n < 0) fail(400, `${label} must be a positive number.`);
-  return n;
+  if (max !== undefined && n > max) fail(400, `${label} "${v}" is more than ${max}.`);
+  return Math.round(n * 10) / 10;
 }
 function salaryOrNull(v) {
   const n = parseIDR(v);
@@ -45,7 +46,7 @@ function normalize(input, { partial = false } = {}) {
     if (f === 'education' && v) v = normalizeEducation(v) || fail(400, `Unknown education level "${input[f]}".`);
     out[f] = v;
   }
-  if (input.experience_years !== undefined) out.experience_years = numberOrNull(input.experience_years, 'Years of experience');
+  if (input.experience_years !== undefined) out.experience_years = numberOrNull(input.experience_years, 'Years of experience', 60);
   if (input.expected_salary !== undefined) out.expected_salary = salaryOrNull(input.expected_salary);
   if (!partial && !out.full_name) fail(400, 'Full name is required.');
   if (partial && 'full_name' in out && !out.full_name) fail(400, 'Full name is required.');
@@ -219,15 +220,33 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
   let updated = 0;
   const all = [...byNik.values()];
   await withTx(async (db) => {
-    for (let s = 0; s < all.length; s += BATCH) {
-      const chunk = all.slice(s, s + BATCH);
+    // Writes a batch inside a savepoint. If the database still rejects it (a value we didn't foresee),
+    // the batch is retried row by row so only the offending rows are reported and the rest are saved.
+    const writeChunk = async (chunk, single) => {
+      await db.query('SAVEPOINT chunk');
+      try {
+        const out = await writeRows(db, chunk);
+        await db.query('RELEASE SAVEPOINT chunk');
+        added += out.added; updated += out.updated; errors.push(...out.errors); // counted only once saved
+      } catch (e) {
+        await db.query('ROLLBACK TO SAVEPOINT chunk');
+        if (!e.code || e.code === '40P01') throw e; // not a data problem
+        if (single) { errors.push({ row: chunk[0].rowNo, nik: chunk[0].nik, error: rowError(e) }); return; }
+        for (const c of chunk) await writeChunk([c], true);
+      }
+    };
+    for (let s = 0; s < all.length; s += BATCH) await writeChunk(all.slice(s, s + BATCH), false);
+  });
+  async function writeRows(db, chunk) {
+    const out = { added: 0, updated: 0, errors: [] };
+    {
       const existing = new Set((await db.query('SELECT nik FROM candidates WHERE nik = ANY($1)', [chunk.map((c) => c.nik)]))
         .rows.map((x) => x.nik));
       const inserts = [];
       const updates = [];
       for (const c of chunk) {
         if (existing.has(c.nik)) updates.push(c);
-        else if (!c.full_name) errors.push({ row: c.rowNo, nik: c.nik, error: 'New candidate needs a full name.' });
+        else if (!c.full_name) out.errors.push({ row: c.rowNo, nik: c.nik, error: 'New candidate needs a full name.' });
         else inserts.push(c);
       }
       const arrays = (list) => IMPORT_COLS.map((col) => list.map((c) => (c[col] === undefined ? null : c[col])));
@@ -238,7 +257,7 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
           `INSERT INTO candidates (${IMPORT_COLS.join(',')}, created_by, updated_by)
            SELECT *, $${n + 1}::int, $${n + 1}::int FROM unnest(${unnest}) ON CONFLICT (nik) DO NOTHING`,
           [...arrays(inserts), req.user.id]);
-        added += r1.rowCount;
+        out.added += r1.rowCount;
       }
       if (updates.length) {
         const sets = IMPORT_COLS.filter((c) => c !== 'nik').map((c) => `${c} = COALESCE(v.${c}, c.${c})`).join(', ');
@@ -246,14 +265,23 @@ r.post('/import', editors, express.raw({ type: () => true, limit: '50mb' }), wra
           `UPDATE candidates c SET ${sets}, updated_by = $${n + 1}, updated_at = now()
            FROM unnest(${unnest}) AS v(${IMPORT_COLS.join(',')}) WHERE c.nik = v.nik`,
           [...arrays(updates), req.user.id]);
-        updated += r2.rowCount;
+        out.updated += r2.rowCount;
       }
     }
-  });
+    return out;
+  }
   errors.sort((a, b) => a.row - b.row);
   res.json({ rows: sheet.length - 1, added, updated, duplicates_in_file: duplicatesInFile,
     failed: errors.length, errors: errors.slice(0, 200) });
 }));
+
+// A short, non-technical message for a row the database refused during import.
+function rowError(e) {
+  if (e.code === '22003') return 'A number in this row is too large.';
+  if (e.code === '22P02' || e.code === '22007' || e.code === '22008') return 'A value in this row has the wrong format.';
+  if (e.code === '23514') return 'A value in this row is outside the allowed range.';
+  return 'This row could not be saved (' + e.code + ').';
+}
 
 // ---------- Single candidate ----------
 async function loadCandidate(where, param) {
