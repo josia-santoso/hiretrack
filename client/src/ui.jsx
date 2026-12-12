@@ -6,6 +6,8 @@ export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 export const label = (v) => (v == null ? '' : String(v).replace(/_/g, ' '));
+/** Station name as a proper noun: "interview" -> "Interview". */
+export const stageName = (s) => { const t = label(s); return t.charAt(0).toUpperCase() + t.slice(1); };
 export const roleLabel = (r) => ROLES[r] || r;
 export const Tag = ({ v, children }) => <span className={'tag ' + v}>{children ?? label(v)}</span>;
 
@@ -78,4 +80,67 @@ export function useLoad(fn, deps) {
     return () => { live = false; };
   }, [...deps, tick]);
   return { ...state, reload: () => setTick((t) => t + 1) };
+}
+
+/* ---------- Commuter line: the route every application rides ---------- */
+export const LINE = ['applied', 'screening', 'interview', 'offer', 'hired'];
+export const daysSince = (iso) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso)) / 86400000)) : 0);
+
+/** Back link above a page title. */
+export const Back = ({ to, children }) => (
+  <a className="back" href={'#/' + to}>
+    <svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    {children}
+  </a>
+);
+
+/**
+ * One application's route from Applied to Hired. `left` is the stage a rejected candidate left from.
+ * Business jobs ride the red line, Operational the blue one; rejected rides grey.
+ */
+export function Route({ stage, left, category, late }) {
+  const off = stage === 'rejected';
+  const at = Math.max(0, LINE.indexOf(off ? left || 'applied' : stage));
+  const text = off ? `Rejected at ${stageName(left || 'applied')}` : stage === 'hired' ? 'Hired' : `At ${stageName(stage)}, station ${at + 1} of 5${late ? ', waiting too long' : ''}`;
+  return (
+    <span className={['route', category, off && 'off', late && 'waiting'].filter(Boolean).join(' ')} role="img" aria-label={text} title={text}>
+      <span className="ride" style={{ '--at': at }} />
+      {LINE.map((s, i) => (
+        <i key={s} className={i < at ? 'p' : i > at ? '' : off ? 'x' : stage === 'hired' ? 'h' : 'c'} />
+      ))}
+    </span>
+  );
+}
+
+/** Station names under or over a route, optionally with a count at each. */
+export function Stations({ counts, className = '' }) {
+  return (
+    <span className={'stations ' + className} aria-hidden={!counts}>
+      {LINE.map((s) => (
+        <span key={s}>{label(s)}{counts && <span className="count">{counts[s] || 0}</span>}</span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Counts at each station along one line. items: [{ key, label, value, note, bar, off }].
+ * `big` is the dashboard size; `bar` (0–100) draws magnitude under each count.
+ */
+export function LineCounts({ items, category, big, ariaLabel }) {
+  return (
+    <div className={['linecounts', category || 'neutral', big && 'big'].filter(Boolean).join(' ')} style={{ '--n': items.length }}
+      role="list" aria-label={ariaLabel}>
+      {items.map((x) => (
+        <div key={x.key} role="listitem" className={['st', !x.value && 'zero', x.key === 'hired' && 'hired', x.off && 'off'].filter(Boolean).join(' ')}
+          aria-label={`${x.label}: ${x.value}${x.note ? ', ' + x.note : ''}`}>
+          <i />
+          <b>{x.value}</b>
+          <span>{x.label}</span>
+          {x.note && <small>{x.note}</small>}
+          {x.bar != null && <span className="bar"><span style={{ width: Math.min(100, x.bar) + '%' }} /></span>}
+        </div>
+      ))}
+    </div>
+  );
 }

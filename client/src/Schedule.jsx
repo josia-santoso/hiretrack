@@ -202,9 +202,9 @@ export default function Schedule() {
       <header className="bar">
         <h2>Schedule</h2>
         <div className="actions tight">
-          <button onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+          <button className="icon-btn" onClick={() => shift(-1)} aria-label="Previous month"><svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
           <button onClick={() => { setMonth(now.slice(0, 7)); setSelected(now); }}>Today</button>
-          <button onClick={() => shift(1)} aria-label="Next month">›</button>
+          <button className="icon-btn" onClick={() => shift(1)} aria-label="Next month"><svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
         </div>
       </header>
       <div className="filter-row panel">

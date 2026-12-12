@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api, upload, download } from './api.js';
 import { ageFrom, EDUCATION, STAGES, canEditCandidates } from '../../shared/hr.mjs';
 import CandidateForm from './CandidateForm.jsx';
-import { useApp, useLoad, Tag, Link, Select, Pager, go, label } from './ui.jsx';
+import { useApp, useLoad, Tag, Link, Back, Select, Pager, go, label } from './ui.jsx';
 
 const NO_FILTERS = { q: '', education: '', city: '', stage: '', job_id: '', division_id: '', recruiter_id: '', salary_check: '' };
 
 export function NewCandidate() {
   return (
     <section>
-      <p><Link to="candidates">← Candidates</Link></p>
+      <Back to="candidates">Candidates</Back>
       <CandidateForm onSaved={(c) => go('candidates/' + c.id)} onCancel={() => go('candidates')} />
     </section>
   );
@@ -70,7 +70,7 @@ export default function Candidates() {
             options={(jobs.data || []).map((j) => [j.id, j.title + (j.status === 'closed' ? ' (closed)' : '')])} />
           <Select value={filters.division_id} onChange={(v) => setFilter('division_id', v)} empty="Any division" aria-label="Division"
             options={divisions.map((d) => [d.id, d.name])} />
-          <Select value={filters.recruiter_id} onChange={(v) => setFilter('recruiter_id', v)} empty="Added/imported by anyone" aria-label="Added or imported by"
+          <Select value={filters.recruiter_id} onChange={(v) => setFilter('recruiter_id', v)} empty="Added by anyone" aria-label="Added or imported by"
             options={users.filter((u) => u.role !== 'supervisor').map((u) => [u.id, u.name])} />
           {canEdit && <Select value={filters.salary_check} onChange={(v) => setFilter('salary_check', v)} empty="Any salary" aria-label="Salary"
             options={[['1', 'Salary needs checking']]} />}
@@ -91,14 +91,19 @@ export default function Candidates() {
                 <tbody>
                   {list.data.rows.map((c) => (
                     <tr key={c.id} onClick={() => go('candidates/' + c.id)} className="clickable">
-                      <td data-label="Name"><Link to={'candidates/' + c.id} onClick={(e) => e.stopPropagation()}><strong>{c.full_name}</strong></Link></td>
-                      <td data-label="NIK" className="mono">{c.nik_masked}</td>
-                      <td data-label="Age">{ageFrom(c.birth_date)} · {c.gender}</td>
-                      <td data-label="City">{c.city || '—'}</td>
-                      <td data-label="Education">{c.education || '—'}</td>
-                      <td data-label="Exp.">{c.experience_years != null ? Number(c.experience_years) + ' y' : '—'}</td>
+                      <td data-label="Name" className="name-cell">
+                        <span>
+                          <Link to={'candidates/' + c.id} onClick={(e) => e.stopPropagation()}><strong>{c.full_name}</strong></Link>
+                          <span className="phone-only muted small">{[c.nik_masked, ageFrom(c.birth_date) + ' · ' + c.gender, c.city, c.education, c.experience_years != null && Number(c.experience_years) + ' y'].filter(Boolean).join(' · ')}</span>
+                        </span>
+                      </td>
+                      <td data-label="NIK" className="mono desk">{c.nik_masked}</td>
+                      <td data-label="Age" className="desk">{ageFrom(c.birth_date)} · {c.gender}</td>
+                      <td data-label="City" className="desk">{c.city || '—'}</td>
+                      <td data-label="Education" className="desk">{c.education || '—'}</td>
+                      <td data-label="Exp." className="desk">{c.experience_years != null ? Number(c.experience_years) + ' y' : '—'}</td>
                       <td data-label="Pipelines" className="wrap">
-                        {c.pipelines.length ? c.pipelines.map((p) => <Tag key={p.job_id} v={p.stage}>{p.job_title}: {label(p.stage)}</Tag>) : '—'}
+                        <span>{c.pipelines.length ? c.pipelines.map((p) => <Tag key={p.job_id} v={p.stage}>{p.job_title}: {label(p.stage)}</Tag>) : '—'}</span>
                       </td>
                       {filters.salary_check && <td data-label="Expected salary" className="num">Rp {Number(c.expected_salary).toLocaleString('id-ID')}</td>}
                       <td data-label="Added by">{c.created_by_name || '—'}</td>
