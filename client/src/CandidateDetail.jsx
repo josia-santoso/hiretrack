@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { ageFrom, PROVINCES, STAGES, canEditCandidates, canProcessPipeline } from '../../shared/hr.mjs';
 import CandidateForm from './CandidateForm.jsx';
 import { ScheduleForm, PlannedItem, cancelSchedule, fmtWhen } from './Schedule.jsx';
-import { useApp, useLoad, Tag, Link, Select, go, fmtDate, fmtDateTime, fmtIDR, label } from './ui.jsx';
+import { useApp, useLoad, Tag, Link, Back, Select, Route, Stations, stageName, go, fmtDate, fmtDateTime, fmtIDR, label } from './ui.jsx';
 
 export default function CandidateDetail({ id, edit, existing }) {
   const { user } = useApp();
@@ -47,7 +47,7 @@ export default function CandidateDetail({ id, edit, existing }) {
   if (edit && canEdit) {
     return (
       <section>
-        <p><Link to={'candidates/' + c.id}>← {c.full_name}</Link></p>
+        <Back to={'candidates/' + c.id}>{c.full_name}</Back>
         {existing && <p className="notice">A candidate with this NIK is already in the database, so you're editing their record instead of creating a duplicate.</p>}
         <CandidateForm candidate={c} onSaved={() => go('candidates/' + c.id)} onCancel={() => go('candidates/' + c.id)} />
       </section>
@@ -56,7 +56,7 @@ export default function CandidateDetail({ id, edit, existing }) {
 
   return (
     <section>
-      <p><Link to="candidates">← Candidates</Link></p>
+      <Back to="candidates">Candidates</Back>
       <header className="bar">
         <div>
           <h2>{c.full_name}</h2>
@@ -94,22 +94,26 @@ export default function CandidateDetail({ id, edit, existing }) {
 
         <div>
           <div className="panel">
-            <h3>Pipelines</h3>
+            <h3>Jobs and stages</h3>
             {c.applications.length === 0 && <p className="muted">Not in any job pipeline yet.</p>}
             <ul className="apps">
               {c.applications.map((a) => {
                 const planned = c.schedules.filter((s) => s.application_id === a.id);
                 return (
                   <li key={a.id} className="app">
-                    <div>
-                      <Link to={'jobs/' + a.job_id}><strong>{a.job_title}</strong></Link>
-                      <div className="muted small">{a.division_name} · {label(a.category)}{a.job_status === 'closed' && ' · closed'} · since {fmtDate(a.stage_changed_at)}</div>
+                    <div className="app-head">
+                      <div>
+                        <Link to={'jobs/' + a.job_id}>{a.job_title}</Link>
+                        <div className="muted small">{a.division_name} · {stageName(a.category)}{a.job_status === 'closed' && ' · job closed'} · since {fmtDate(a.stage_changed_at)}</div>
+                      </div>
+                      {canProcess
+                        ? <Select value={a.stage} onChange={(v) => move(a, v)} options={STAGES} aria-label={'Stage for ' + a.job_title} className={'stage ' + a.stage} />
+                        : <Tag v={a.stage} />}
+                      {canProcess && a.stage !== 'hired' && a.stage !== 'rejected' && <button type="button" onClick={() => setPlanning({ application_id: a.id, stage: a.stage })}>Plan date</button>}
+                      {user.role === 'admin' && <button className="link danger" title="Remove from pipeline" aria-label={'Remove from ' + a.job_title} onClick={() => removeApp(a)}>×</button>}
                     </div>
-                    {canProcess
-                      ? <Select value={a.stage} onChange={(v) => move(a, v)} options={STAGES} aria-label="Stage" className={'stage ' + a.stage} />
-                      : <Tag v={a.stage} />}
-                    {canProcess && a.stage !== 'hired' && a.stage !== 'rejected' && <button type="button" onClick={() => setPlanning({ application_id: a.id, stage: a.stage })}>Plan date</button>}
-                    {user.role === 'admin' && <button className="link danger" title="Remove from pipeline" onClick={() => removeApp(a)}>×</button>}
+                    <Route stage={a.stage} left={a.left_stage} category={a.job_status === 'closed' ? 'off' : a.category} />
+                    <Stations />
                     {planned.length > 0 && (
                       <ul className="agenda">
                         {planned.map((s) => (

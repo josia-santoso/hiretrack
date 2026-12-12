@@ -309,7 +309,9 @@ async function loadCandidate(where, param) {
   if (!c) return null;
   c.applications = (await pool.query(
     `SELECT a.id, a.stage, a.created_at, a.stage_changed_at, j.id AS job_id, j.title AS job_title, j.category,
-            j.status AS job_status, d.name AS division_name, u.name AS created_by_name
+            j.status AS job_status, d.name AS division_name, u.name AS created_by_name,
+            (SELECT h.from_stage FROM stage_history h WHERE h.application_id=a.id AND a.stage='rejected'
+              ORDER BY h.changed_at DESC, h.id DESC LIMIT 1) AS left_stage
      FROM applications a JOIN jobs j ON j.id=a.job_id JOIN divisions d ON d.id=j.division_id
      LEFT JOIN users u ON u.id=a.created_by
      WHERE a.candidate_id=$1 ORDER BY a.created_at`, [c.id])).rows;

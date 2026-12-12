@@ -128,7 +128,7 @@ export default function Mpp() {
 export function Meter({ value }) {
   const v = Number.isFinite(value) ? value : 0;
   return (
-    <span className="meter" title={v + '%'}>
+    <span className={'meter' + (v >= 100 ? ' met' : '')} title={v + '%'}>
       <span className="track"><span className="fill" style={{ width: Math.min(v, 100) + '%' }} /></span>
       <span className="num">{Number.isFinite(value) ? v + '%' : '—'}</span>
     </span>

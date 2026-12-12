@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from './api.js';
 import { STAGES } from '../../shared/hr.mjs';
 import { Meter, semesterOf, periodLabel } from './Mpp.jsx';
-import { useApp, useLoad, Select, Tag, label, thisMonth, roleLabel } from './ui.jsx';
+import { useApp, useLoad, Select, Tag, LineCounts, label, thisMonth, roleLabel } from './ui.jsx';
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : NaN);
 const monthName = (m) => new Date(m + '-01T00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -143,15 +143,11 @@ function Body({ d }) {
         <div className="panel">
           <h3>Funnel</h3>
           <p className="muted small">Candidates added to a pipeline in {monthName(d.month)}, by the furthest stage they reached.</p>
-          <div className="funnel" role="table" aria-label="Funnel">
-            {d.funnel.map((f) => (
-              <div key={f.stage} className="frow" role="row" title={`${label(f.stage)}: ${f.reached} reached${f.conversion != null ? `, ${f.conversion}% from previous stage` : ''}`}>
-                <span className="fname" role="cell">{label(f.stage)}</span>
-                <span className="fbar" role="cell"><span style={{ width: (f.reached / maxReached) * 100 + '%' }} /></span>
-                <span className="fval" role="cell">{f.reached}</span>
-                <span className="fconv muted small" role="cell">{f.conversion == null ? '' : f.conversion + '%'}</span>
-              </div>
-            ))}
+          <div className="funnel-line">
+            <LineCounts big ariaLabel="Furthest stage reached" items={d.funnel.map((f) => ({
+              key: f.stage, label: label(f.stage), value: f.reached, bar: (f.reached / maxReached) * 100,
+              note: f.conversion == null ? 'start' : f.conversion + '% of previous',
+            }))} />
           </div>
           <p className="muted small">{d.funnel_rejected} of these were rejected along the way. Percentages are conversion from the previous stage.</p>
         </div>
@@ -159,16 +155,12 @@ function Body({ d }) {
         <div className="panel">
           <h3>In open jobs now</h3>
           <p className="muted small">Where candidates currently sit, across all open jobs.</p>
-          <div className="funnel">
-            {[...d.funnel.map((f) => [f.stage, f.current]), ['rejected', d.current_rejected]].map(([stage, n]) => (
-              <div key={stage} className="frow" title={`${label(stage)}: ${n}`}>
-                <span className="fname">{label(stage)}</span>
-                <span className="fbar"><span style={{ width: (n / maxCurrent) * 100 + '%' }} /></span>
-                <span className="fval">{n}</span>
-                <span />
-              </div>
-            ))}
+          <div className="funnel-line">
+            <LineCounts big ariaLabel="Where candidates sit now" items={[
+              ...d.funnel.map((f) => ({ key: f.stage, label: label(f.stage), value: f.current, bar: (f.current / maxCurrent) * 100 })),
+            ]} />
           </div>
+          <p className="left-line"><i aria-hidden="true" />Left the line (rejected) · <strong>{d.current_rejected}</strong></p>
         </div>
       </div>
 

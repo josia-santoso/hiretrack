@@ -27,7 +27,7 @@ function Login({ onAuth }) {
   return (
     <main className="login">
       <form className="panel" onSubmit={submit}>
-        <h1>HireTrack</h1>
+        <h1><span className="roundel" aria-hidden="true" />HireTrack</h1>
         <p>{setup ? 'Create the admin account to get started.' : 'Sign in to manage your hiring.'}</p>
         {setup && <label>Name<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>}
         <label>Email<input type="email" required autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
@@ -99,20 +99,21 @@ export default function App() {
   return (
     <Ctx.Provider value={{ user, divisions, users, reloadLookups }}>
       <div className="shell">
-        <nav>
-          <div className="brand">
-            <h1>HireTrack</h1>
-            <button className="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>Menu</button>
+        <header className={'topbar' + (menuOpen ? ' open' : '')}>
+          <div className="topbar-in">
+            <a className="brand" href="#/dashboard"><span className="roundel" aria-hidden="true" />HireTrack</a>
+            <button className="menu" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen((o) => !o)}>{menuOpen ? 'Close' : 'Menu'}</button>
+            <nav id="main-nav" aria-label="Main">
+              {NAV.filter(([k]) => k !== 'users' || user.role === 'admin').map(([k, t]) => (
+                <a key={k} href={'#/' + k} className={section === k ? 'active' : ''} aria-current={section === k ? 'page' : undefined}>{t}</a>
+              ))}
+            </nav>
+            <div className="who">
+              <span><strong>{user.name}</strong> · {roleLabel(user.role)}</span>
+              <button onClick={() => { setToken(null); setUser(null); location.hash = ''; }}>Sign out</button>
+            </div>
           </div>
-          <div className={'links' + (menuOpen ? ' open' : '')}>
-            {NAV.filter(([k]) => k !== 'users' || user.role === 'admin').map(([k, t]) => (
-              <a key={k} href={'#/' + k} className={section === k ? 'active' : ''}>{t}</a>
-            ))}
-            <div className="spacer" />
-            <small>{user.name}<br />{roleLabel(user.role)}</small>
-            <button onClick={() => { setToken(null); setUser(null); location.hash = ''; }}>Sign out</button>
-          </div>
-        </nav>
+        </header>
         <main>{page}</main>
       </div>
     </Ctx.Provider>
