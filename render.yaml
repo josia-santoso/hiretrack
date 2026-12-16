@@ -1,0 +1,33 @@
+# Render Blueprint: one free web service that runs the API and serves the built website.
+# The database is not here: use a free Neon Postgres (Singapore) and paste its connection string
+# into DATABASE_URL when Render asks. See "Deploy to Render" in README.md.
+services:
+  - type: web
+    name: hiretrack
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    # Builds the website (needs the client's dev tools), then installs only the server's runtime packages.
+    buildCommand: npm ci --prefix client --include=dev && npm run build --prefix client && npm ci --prefix server --omit=dev
+    # Creates or upgrades the database tables (safe to repeat), then starts the server.
+    startCommand: cd server && node src/init.js && node src/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      # Render's proxy sits in front of the app; this makes sign-in limits see each visitor's own address.
+      - key: TRUST_PROXY
+        value: "1"
+      # Secrets: Render generates long random values. They live only in Render's settings, never in the repo.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SETUP_TOKEN
+        generateValue: true
+      # Neon's *direct* connection string, ending in ?sslmode=require. Render asks for it on first deploy.
+      - key: DATABASE_URL
+        sync: false

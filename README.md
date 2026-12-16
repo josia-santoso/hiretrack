@@ -21,6 +21,30 @@ Timestamps, stage history, MPP progress and the monthly dashboard are all automa
    ```
 4. The first account you register becomes **Admin**. Admins create other users, divisions and MPP targets.
 
+## Deploy to Render (free) with a Neon database
+One Render web service runs the API and serves the built website; `render.yaml` holds its settings.
+Free Render services sleep after 15 minutes without visitors, and the next visit takes about a minute.
+
+1. **Database (Neon, free):** create a project in the *Singapore* region. Copy the **direct** connection
+   string (not "pooled": the app sets its time zone when it connects, which the pooler rejects).
+   It must end with `?sslmode=require`.
+2. **Optional demo data** instead of real candidates, from your computer:
+   ```powershell
+   cd server
+   $env:SEED_DATABASE_URL='<Neon direct connection string>'; $env:DEMO_PASSWORD='<your own, 10+ characters>'
+   npm run seed:demo
+   ```
+   This creates a `hiretrack_demo` database on Neon; use `.../hiretrack_demo?sslmode=require` in step 3.
+   Every demo account (see the top of `server/scripts/seed-demo.js`) gets your `DEMO_PASSWORD`.
+3. **Render:** New → Blueprint → pick this repository. Render reads `render.yaml`, generates `JWT_SECRET`
+   and `SETUP_TOKEN`, and asks for `DATABASE_URL`: paste the Neon string. Deploy.
+4. **First admin** (skip if you loaded demo data): open the site, fill in "Create the admin account", and
+   enter the **setup code**: the `SETUP_TOKEN` value under the service's *Environment* in Render.
+
+Secrets live only in Render's settings: `.env` files are never committed, and only `client/dist` is served.
+In production (`NODE_ENV=production`) the server refuses to start with a weak `JWT_SECRET` or a database
+connection without `sslmode=require`, and sends strict browser security headers (CSP, HSTS, no framing).
+
 ## Roles
 | Role | Can do |
 |---|---|
