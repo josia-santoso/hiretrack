@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
-const { ROLES } = require('../../shared/hr.mjs');
+const { ROLES } = require('./shared').hr;
 const { requestLog, log } = require('./log');
 const { wrap, sendError, sign, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 

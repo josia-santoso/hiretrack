@@ -2,7 +2,7 @@
 const express = require('express');
 const { wrap, auth, requireRole, fail, toInt, pool } = require('./http');
 const { readSheet } = require('./sheets');
-const { parseMppSheet } = require('../../shared/mpp-sheet.mjs');
+const { parseMppSheet } = require('./shared').mppSheet;
 const { log } = require('./log');
 
 const adminOnly = requireRole('admin');

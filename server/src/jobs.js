@@ -1,7 +1,7 @@
 // Jobs and their pipelines. TA roles create/edit only jobs in their own category,
 // but any TA can add candidates to any open job and move them through the stages.
 const express = require('express');
-const { STAGES, CATEGORIES, EDUCATION, canManageCategory, canProcessPipeline } = require('../../shared/hr.mjs');
+const { STAGES, CATEGORIES, EDUCATION, canManageCategory, canProcessPipeline } = require('./shared').hr;
 const { wrap, auth, withTx, fail, clean, toInt, pool } = require('./http');
 
 // ---------- Jobs ----------
