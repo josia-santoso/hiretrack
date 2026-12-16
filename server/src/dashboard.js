@@ -1,6 +1,6 @@
 // Monthly dashboard. Everything is computed from candidates, applications and stage_history.
 const express = require('express');
-const { FUNNEL_STAGES, SOURCES } = require('../../shared/hr.mjs');
+const { FUNNEL_STAGES, SOURCES } = require('./shared').hr;
 const { wrap, auth, fail, toInt, pool } = require('./http');
 const { TARGET_SELECT } = require('./mpp');
 

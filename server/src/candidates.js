@@ -1,6 +1,6 @@
 // Candidate database: search, CRUD keyed by NIK, CSV/Excel import, Excel export.
 const express = require('express');
-const { parseNik, normalizeEducation, ageFrom, PROVINCES, parseIDR, SALARY_MAX, SALARY_REVIEW_HIGH, SALARY_REVIEW_LOW } = require('../../shared/hr.mjs');
+const { parseNik, normalizeEducation, ageFrom, PROVINCES, parseIDR, SALARY_MAX, SALARY_REVIEW_HIGH, SALARY_REVIEW_LOW } = require('./shared').hr;
 const { wrap, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
 const ExcelJS = require('exceljs');
 const { readSheet } = require('./sheets');

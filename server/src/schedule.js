@@ -1,7 +1,7 @@
 // Schedule calendar: planned dates for pipeline steps, plus what actually happened (stage changes)
 // and job closing dates. Times are in APP_TIMEZONE (the database session time zone).
 const express = require('express');
-const { canProcessPipeline, CANCEL_REASONS, cancelReasonLabel } = require('../../shared/hr.mjs');
+const { canProcessPipeline, CANCEL_REASONS, cancelReasonLabel } = require('./shared').hr;
 const { wrap, auth, fail, clean, toInt, withTx, pool } = require('./http');
 
 const r = express.Router();
