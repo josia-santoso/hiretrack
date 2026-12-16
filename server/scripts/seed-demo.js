@@ -9,13 +9,20 @@
 // Business TA handles only: Business Manager, Team Leader Funding, Relationship Manager.
 // Operational TA handles every other role.
 //
-// Demo sign-ins (demo database only; not real accounts):
+// Demo sign-ins on your own computer (local demo database only; not real accounts):
 //   admin@demo.local          demo-admin-2026        Admin
 //   rani@demo.local           demo-ta-2026           TA – Business
 //   dimas@demo.local          demo-ta-2026           TA – Business
 //   oki@demo.local            demo-ta-2026           TA – Operational
 //   sari@demo.local           demo-ta-2026           TA – Operational
 //   hendra@demo.local         demo-supervisor-2026   Supervisor
+//
+// Seeding a hosted database (e.g. Neon) for a public test site: these passwords are published in this
+// file, so you must choose your own. Set both variables, in PowerShell:
+//   $env:SEED_DATABASE_URL='<Neon direct connection string>'; $env:DEMO_PASSWORD='<your own, 10+ characters>'
+//   npm run seed:demo
+// It creates (or rebuilds) a database named hiretrack_demo next to the one in the URL, and every demo
+// account gets DEMO_PASSWORD. Point the site's DATABASE_URL at .../hiretrack_demo?sslmode=require.
 
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
@@ -26,11 +33,19 @@ const { Pool } = require(path.join(SERVER, 'node_modules/pg'));
 const DB = 'hiretrack_demo';
 const PORT = Number(process.env.DEMO_SEED_PORT || 4299);
 const API = `http://localhost:${PORT}/api`;
-const demoUrl = new URL(process.env.DATABASE_URL);
+const REMOTE = Boolean(process.env.SEED_DATABASE_URL);
+const base = REMOTE ? process.env.SEED_DATABASE_URL : process.env.DATABASE_URL;
+const demoUrl = new URL(base);
 demoUrl.pathname = '/' + DB;
-const adminUrl = new URL(process.env.DATABASE_URL);
-adminUrl.pathname = '/postgres';
-if (new URL(process.env.DATABASE_URL).pathname === '/' + DB) throw new Error('.env already points at the demo database; refusing to rebuild it.');
+// Locally, create/drop the demo database from "postgres"; on a hosted service, from the database in the URL.
+const adminUrl = new URL(base);
+if (!REMOTE) adminUrl.pathname = '/postgres';
+if (new URL(base).pathname === '/' + DB) throw new Error('Give the URL of another database on the server (e.g. neondb); the script creates hiretrack_demo next to it.');
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || '';
+if (REMOTE && DEMO_PASSWORD.length < 10) {
+  throw new Error('Seeding a hosted database: set DEMO_PASSWORD to a password of your own (10+ characters). The defaults in this file are public.');
+}
+const pw = (localDefault) => (REMOTE ? DEMO_PASSWORD : localDefault);
 
 // ---------- Deterministic randomness (same data every run) ----------
 let seed = 20261212;
@@ -138,12 +153,12 @@ const PATH = ['applied', 'screening', 'interview', 'offer', 'hired'];
 
   try {
     // 2. People.
-    const A = (await call('POST', '/auth/register', { name: 'Ayu Admin', email: 'admin@demo.local', password: 'demo-admin-2026' })).token;
+    const A = (await call('POST', '/auth/register', { name: 'Ayu Admin', email: 'admin@demo.local', password: pw('demo-admin-2026') })).token;
     const staff = [['Rani Kusuma', 'rani', 'ta_business'], ['Dimas Pratama', 'dimas', 'ta_business'], ['Oki Setiawan', 'oki', 'ta_operational'],
       ['Sari Wulandari', 'sari', 'ta_operational'], ['Hendra Gunawan', 'hendra', 'supervisor']];
     const tokens = { business: [], operational: [] };
     for (const [name, login, role] of staff) {
-      const password = role === 'supervisor' ? 'demo-supervisor-2026' : 'demo-ta-2026';
+      const password = pw(role === 'supervisor' ? 'demo-supervisor-2026' : 'demo-ta-2026');
       await call('POST', '/users', { name, email: login + '@demo.local', password, role }, A);
       const t = (await call('POST', '/auth/login', { email: login + '@demo.local', password })).token;
       if (role === 'ta_business') tokens.business.push(t);

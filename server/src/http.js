@@ -37,14 +37,14 @@ function sendError(res, e) {
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => sendError(res, e));
 
 // The token carries the user's token_version; changing a password or role bumps it, which ends older sessions.
-const sign = (u) => jwt.sign({ id: u.id, v: u.token_version || 0 }, process.env.JWT_SECRET, { expiresIn: '8h' });
+const sign = (u) => jwt.sign({ id: u.id, v: u.token_version || 0 }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '8h' });
 
 // Verifies the token, then loads the user from the database so that deleted
 // or demoted users lose access immediately instead of when the token expires.
 async function auth(req, res, next) {
   let id, v;
   try {
-    ({ id, v = 0 } = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET));
+    ({ id, v = 0 } = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET, { algorithms: ['HS256'] }));
   } catch {
     return res.status(401).json({ error: 'Please sign in again.' });
   }

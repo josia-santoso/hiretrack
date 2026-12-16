@@ -12,9 +12,10 @@ import { Ctx, Tag, useRoute, roleLabel } from './ui.jsx';
 
 function Login({ onAuth }) {
   const [setup, setSetup] = useState(false);
-  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [needsCode, setNeedsCode] = useState(false);
+  const [f, setF] = useState({ name: '', email: '', password: '', setup_token: '' });
   const [error, setError] = useState('');
-  useEffect(() => { api('/auth/status').then((s) => setSetup(s.needsSetup)).catch(() => {}); }, []);
+  useEffect(() => { api('/auth/status').then((s) => { setSetup(s.needsSetup); setNeedsCode(Boolean(s.setupCodeRequired)); }).catch(() => {}); }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -31,7 +32,14 @@ function Login({ onAuth }) {
         <p>{setup ? 'Create the admin account to get started.' : 'Sign in to manage your hiring.'}</p>
         {setup && <label>Name<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>}
         <label>Email<input type="email" required autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
-        <label>Password<input type="password" required autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        <label>Password<input type="password" required minLength={setup ? 10 : undefined} autoComplete={setup ? 'new-password' : 'current-password'}
+          value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+          {setup && <small className="hint">At least 10 characters.</small>}</label>
+        {setup && needsCode && (
+          <label>Setup code<input type="password" required autoComplete="off" value={f.setup_token}
+            onChange={(e) => setF({ ...f, setup_token: e.target.value })} />
+            <small className="hint">The SETUP_TOKEN value from the server's settings. It stops anyone else creating the first admin.</small></label>
+        )}
         {error && <p className="error">{error}</p>}
         <button className="primary">{setup ? 'Create admin account' : 'Sign in'}</button>
       </form>
