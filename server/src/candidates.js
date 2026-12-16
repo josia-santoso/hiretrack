@@ -120,7 +120,7 @@ const EXPORT_COLUMNS = [
   { header: 'Email', key: 'email', width: 30 },
   { header: 'Current city', key: 'city', width: 16 },
   { header: 'Education', key: 'education', width: 11 },
-  { header: 'Years of experience', key: 'experience_years', width: 11, style: { numFmt: '0.#' } },
+  { header: 'Years of experience', key: 'experience_years', width: 11 },
   { header: 'Skills', key: 'skills', width: 36 },
   { header: 'Expected salary (IDR)', key: 'expected_salary', width: 18, style: { numFmt: '#,##0' } },
   { header: 'Source', key: 'source', width: 14 },
@@ -160,12 +160,12 @@ r.get('/export', wrap(async (req, res) => {
   head.commit();
   for (const c of rows) {
     ws.addRow({
-      nik: c.nik, full_name: c.full_name, phone: c.phone ?? '', email: c.email ?? '', city: c.city ?? '',
-      education: c.education ?? '', experience_years: numberOrBlank(c.experience_years), skills: c.skills ?? '',
-      expected_salary: numberOrBlank(c.expected_salary), source: c.source ?? '', notes: c.notes ?? '',
+      nik: c.nik, full_name: c.full_name, phone: c.phone || null, email: c.email || null, city: c.city || null,
+      education: c.education || null, experience_years: numberOrBlank(c.experience_years), skills: c.skills || null,
+      expected_salary: numberOrBlank(c.expected_salary), source: c.source || null, notes: c.notes || null,
       birth_date: excelDate(c.birth_date), age: ageFrom(c.birth_date), gender: c.gender === 'F' ? 'Female' : 'Male',
-      province: PROVINCES[c.province_code] ?? '', created_by_name: c.created_by_name ?? '', added_on: excelDate(c.added_on),
-      pipelines: c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; '),
+      province: PROVINCES[c.province_code] || null, created_by_name: c.created_by_name || null, added_on: excelDate(c.added_on),
+      pipelines: c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; ') || null,
     }).commit();
   }
   ws.commit();
