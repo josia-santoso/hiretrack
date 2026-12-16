@@ -1,6 +1,9 @@
 // Divisions and man power plan (MPP) targets. Admin edits; everyone signed in can read.
 const express = require('express');
 const { wrap, auth, requireRole, fail, toInt, pool } = require('./http');
+const { readSheet } = require('./sheets');
+const { parseMppSheet } = require('../../shared/mpp-sheet.mjs');
+const { log } = require('./log');
 
 const adminOnly = requireRole('admin');
 
@@ -111,6 +114,108 @@ targets.put('/:id', adminOnly, wrap(async (req, res) => {
 targets.delete('/:id', adminOnly, wrap(async (req, res) => {
   await pool.query('DELETE FROM mpp_targets WHERE id=$1', [toInt(req.params.id)]);
   res.status(204).end();
+}));
+
+// ---------- Import from the yearly MPP workbook ----------
+// Step 1: read the file and return the targets it holds (nothing is saved).
+targets.post('/import/read', adminOnly, express.raw({ type: () => true, limit: '20mb' }), wrap(async (req, res) => {
+  if (!req.body || !req.body.length) fail(400, 'The file is empty.');
+  if (req.body.length >= 4 && req.body.readUInt32BE(0) === 0xd0cf11e0) {
+    fail(400, 'This is an old Excel .xls file. Open it in Excel, choose File > Save As > Excel Workbook (.xlsx), then import the .xlsx.');
+  }
+  let parsed;
+  try { parsed = parseMppSheet(await readSheet(req.body)); } catch (e) {
+    if (e.status) throw e;
+    fail(400, e.message);
+  }
+  res.json(parsed);
+}));
+
+const MAX_IMPORT_ROWS = 2000;
+// Step 2: check the targets against the plan (dry_run) or save them. Matching is by division name,
+// period and position (both case-insensitive); a matching target gets the new number. Divisions that
+// don't exist yet are created. With remove_missing, targets of that period not in the file are deleted.
+targets.post('/import', adminOnly, wrap(async (req, res) => {
+  const b = req.body || {};
+  const period_start = parsePeriod(b.period_type, b.period);
+  const list = Array.isArray(b.rows) ? b.rows : fail(400, 'Rows are required.');
+  if (!list.length) fail(400, 'There are no targets to import.');
+  if (list.length > MAX_IMPORT_ROWS) fail(400, `At most ${MAX_IMPORT_ROWS} targets can be imported at once.`);
+  const seen = new Set();
+  const rows = list.map((x, i) => {
+    const division = String(x?.division ?? '').replace(/\s+/g, ' ').trim();
+    const position = String(x?.position ?? '').replace(/\s+/g, ' ').trim();
+    const target = Number(x?.target);
+    const n = i + 1;
+    if (!division) fail(400, `Target ${n}: division is required.`);
+    if (!position) fail(400, `Target ${n}: position is required.`);
+    if (division.length > 120 || position.length > 160) fail(400, `Target ${n}: division or position is too long.`);
+    if (!Number.isInteger(target) || target < 1 || target > 100000) fail(400, `Target ${n} (${position}): the number to hire must be a whole number of at least 1.`);
+    const key = (division + '\u0000' + position).toLowerCase();
+    if (seen.has(key)) fail(400, `${position} in ${division} appears twice. Merge the two rows or rename one.`);
+    seen.add(key);
+    return { division, position, target };
+  });
+  const dry = Boolean(b.dry_run);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const divisionsCreated = [];
+    const divIds = new Map();
+    for (const r of rows) {
+      const k = r.division.toLowerCase();
+      if (divIds.has(k)) continue;
+      let d = (await client.query('SELECT id, name FROM divisions WHERE lower(name)=lower($1::text)', [r.division])).rows[0];
+      if (!d) {
+        d = (await client.query('INSERT INTO divisions (name) VALUES ($1) RETURNING id, name', [r.division])).rows[0];
+        divisionsCreated.push(d.name);
+      }
+      divIds.set(k, d.id);
+    }
+    const result = [];
+    const keep = [];
+    const counts = { added: 0, updated: 0, unchanged: 0, removed: 0 };
+    for (const r of rows) {
+      const division_id = divIds.get(r.division.toLowerCase());
+      const old = (await client.query(
+        `SELECT id, target FROM mpp_targets WHERE division_id=$1 AND period_type=$2 AND period_start=$3 AND lower(position)=lower($4::text)`,
+        [division_id, b.period_type, period_start, r.position])).rows[0];
+      if (!old) {
+        const ins = (await client.query(
+          `INSERT INTO mpp_targets (division_id, period_type, period_start, position, target, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [division_id, b.period_type, period_start, r.position, r.target, req.user.id])).rows[0];
+        keep.push(ins.id);
+        counts.added++;
+        result.push({ ...r, status: 'added' });
+      } else {
+        keep.push(old.id);
+        if (old.target === r.target) { counts.unchanged++; result.push({ ...r, status: 'unchanged' }); continue; }
+        await client.query('UPDATE mpp_targets SET target=$1 WHERE id=$2', [r.target, old.id]);
+        counts.updated++;
+        result.push({ ...r, status: 'updated', previous: old.target });
+      }
+    }
+    // Targets of this period that the file doesn't mention (e.g. dropped in a revision).
+    const missing = (await client.query(
+      `${TARGET_SELECT} WHERE t.period_type=$1 AND t.period_start=$2 AND NOT (t.id = ANY($3::int[]))
+       ORDER BY d.name, t.position`, [b.period_type, period_start, keep])).rows;
+    if (b.remove_missing && missing.length) {
+      await client.query('DELETE FROM mpp_targets WHERE id = ANY($1::int[])', [missing.map((m) => m.id)]);
+      counts.removed = missing.length;
+    }
+    await client.query(dry ? 'ROLLBACK' : 'COMMIT');
+    if (!dry) log.info({ msg: 'mpp import', request_id: res.locals?.requestId, user_id: req.user.id, period_type: b.period_type, period: b.period, ...counts, divisions_created: divisionsCreated.length });
+    res.json({
+      dry_run: dry, counts, rows: result, divisions_created: divisionsCreated,
+      not_in_file: missing.map((m) => ({ id: m.id, division: m.division_name, position: m.position, target: m.target, hired: m.hired })),
+    });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }));
 
 module.exports = { divisions, targets, TARGET_SELECT };

@@ -284,6 +284,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .meter.met .fill { background: var(--green); }
 .meter .num { font-variant-numeric: tabular-nums; font-size: .86rem; font-weight: 600; }
 
+/* ---------- Manpower plan import ---------- */
+.import-plan { border-color: var(--ink); }
+.import-summary { display: grid; gap: .15rem; margin: 1rem 0 .75rem; }
+.import-summary .ink { color: var(--ink); }
+.import-plan .notice ul { margin: .35rem 0 .5rem; padding-left: 1.2rem; }
+.import-plan .notice p { margin: 0; }
+.import-plan .filter-row { margin: .25rem 0 .75rem; }
+.inline-label { flex-direction: row; align-items: center; gap: .5rem; color: var(--ink); white-space: nowrap; }
+.import-table input { padding: .35rem .5rem; font-size: .9rem; width: 100%; min-width: 14rem; }
+.import-table input.wide-input { min-width: 14rem; }
+.import-table input.num-input { width: 5.5rem; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.import-table input[type=checkbox] { width: auto; min-width: 0; }
+.import-table td.wrap { max-width: 22rem; }
+.import-table tr.excluded td { background: var(--sunk); color: var(--faint); }
+.import-table tr.excluded input:not([type=checkbox]) { opacity: .55; }
+.import-check { margin-top: 1rem; }
+.import-check label.check { display: inline-flex; flex-direction: row; align-items: center; gap: .45rem; color: var(--ink); }
+
 /* ---------- Schedule ---------- */
 .month-label { font-size: 1.15rem; font-weight: 800; margin-right: .5rem; min-width: 9rem; }
 .filter-row label.check { display: inline-flex; flex-direction: row; align-items: center; gap: .4rem; font-size: .9rem; white-space: nowrap; color: var(--ink); }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { api } from './api.js';
-import { useApp, useLoad, Select, Field, thisMonth } from './ui.jsx';
+import { api, upload } from './api.js';
+import { useApp, useLoad, Select, Field, Tag, thisMonth } from './ui.jsx';
+import { teamFor } from '../../shared/mpp-sheet.mjs';
 
 // Periods: month "2026-12", semester "2026-S1" (Jan–Jun) / "2026-S2" (Jul–Dec), year "2026".
 const PERIOD_TYPES = [['month', 'Month'], ['semester', 'Semester'], ['year', 'Year']];
@@ -20,6 +21,7 @@ export default function Mpp() {
   const [division, setDivision] = useState('');
   const { data, error, reload } = useLoad(() => api('/mpp', { query: { year, division_id: division } }), [year, division]);
   const [form, setForm] = useState(null);
+  const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState('');
 
   const blank = () => ({ division_id: division || '', period_type: 'month', period: thisMonth(), position: '', target: 1 });
@@ -49,12 +51,22 @@ export default function Mpp() {
     <section>
       <header className="bar">
         <h2>Manpower plan</h2>
-        {isAdmin && !form && <button className="primary" onClick={() => { setMsg(''); setForm(blank()); }} disabled={!divisions.length}>Add target</button>}
+        {isAdmin && !form && !importing && (
+          <div className="actions tight">
+            <button onClick={() => { setMsg(''); setImporting(true); }}>Import plan</button>
+            <button className="primary" onClick={() => { setMsg(''); setForm(blank()); }} disabled={!divisions.length}>Add target</button>
+          </div>
+        )}
       </header>
       <p className="muted small">
         Hires count toward a target automatically when a candidate reaches <strong>Hired</strong> during the period,
         in a job of the same division whose title matches the position.
       </p>
+
+      {importing && (
+        <ImportPlan divisions={divisions} onClose={() => setImporting(false)}
+          onImported={(y) => { reloadLookups(); if (y) setYear(String(y)); reload(); }} />
+      )}
 
       {form && (
         <form className="panel" onSubmit={save}>
@@ -161,6 +173,150 @@ function Divisions({ divisions, onChange }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * Import from the yearly MPP workbook: read the file, review and edit the targets,
+ * check them against the current plan, then save. Matching targets get the new number.
+ */
+const teamTag = (team) => <Tag v={team === 'business' ? 'ta_business' : 'ta_operational'}>{team === 'business' ? 'Business' : 'Operational'}</Tag>;
+
+function ImportPlan({ divisions, onClose, onImported }) {
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const [rows, setRows] = useState([]);
+  const [period, setPeriod] = useState('');
+  const [check, setCheck] = useState(null);
+  const [removeMissing, setRemoveMissing] = useState(false);
+  const [done, setDone] = useState(null);
+
+  const read = async () => {
+    setBusy(true); setMsg(''); setSheet(null); setCheck(null); setDone(null);
+    try {
+      const p = await upload('/mpp/import/read', file);
+      setSheet(p);
+      setRows(p.targets.map((t) => ({ ...t, include: true })));
+      setPeriod('year:' + (p.year || new Date().getFullYear()));
+    } catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+  const edit = (i, k, v) => { setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r))); setCheck(null); setDone(null); };
+  const chosen = rows.filter((r) => r.include);
+  const [period_type, periodValue] = period.split(':');
+  const year = sheet?.year || new Date().getFullYear();
+  const periodOpts = [['year:' + year, 'Year ' + year], [`semester:${year}-S1`, periodLabel('semester', year + '-S1')], [`semester:${year}-S2`, periodLabel('semester', year + '-S2')]];
+  const run = async (dry) => {
+    setBusy(true); setMsg('');
+    try {
+      const r = await api('/mpp/import', { method: 'POST', body: {
+        period_type, period: periodValue, dry_run: dry, remove_missing: !dry && removeMissing,
+        rows: chosen.map(({ division, position, target }) => ({ division, position, target: Number(target) })),
+      } });
+      if (dry) setCheck(r); else { setDone(r); setCheck(null); onImported(period_type === 'year' ? periodValue : periodValue.slice(0, 4)); }
+    } catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+  const status = new Map((check?.rows || []).map((r) => [(r.division + '|' + r.position).toLowerCase(), r]));
+  const newDivisions = new Set((check?.divisions_created || []).map((d) => d.toLowerCase()));
+  const sum = (list, team) => list.filter((r) => !team || teamFor(r.position) === team).reduce((n, r) => n + (Number(r.target) || 0), 0);
+  const c = check?.counts;
+
+  return (
+    <div className="panel import-plan">
+      <div className="bar"><h3>Import the manpower plan</h3><button className="link" onClick={onClose}>Close</button></div>
+      <p className="muted small">
+        The yearly MPP workbook as Excel (.xlsx) or CSV. An old <strong>.xls</strong> file needs saving first:
+        open it in Excel, then File &gt; Save As &gt; Excel Workbook (.xlsx). Nothing is saved until you press Import.
+      </p>
+      <div className="inline-add">
+        <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          aria-label="Manpower plan file" onChange={(e) => { setFile(e.target.files[0] || null); setSheet(null); setDone(null); }} />
+        <button className="primary" disabled={!file || busy} onClick={read}>{busy && !sheet ? 'Reading…' : 'Read file'}</button>
+      </div>
+      {msg && <p className="error">{msg}</p>}
+
+      {sheet && (
+        <>
+          <div className="import-summary">
+            <div><strong>{sheet.title || 'Manpower plan'}</strong>{sheet.year && <> · {sheet.year}</>}{sheet.asOf && <span className="muted"> · headcount as of {sheet.asOf}</span>}</div>
+            <div className="muted">
+              {sheet.totals.current.toLocaleString()} now · <strong className="ink">{sheet.totals.add.toLocaleString()} to hire</strong> · {sheet.totals.proj.toLocaleString()} projected.
+              {' '}{sheet.skipped} row{sheet.skipped === 1 ? ' has' : 's have'} nobody to hire and {sheet.skipped === 1 ? 'is' : 'are'} left out.
+            </div>
+          </div>
+          {sheet.warnings.length > 0 && (
+            <div className="notice"><strong>Check these rows in the file:</strong>
+              <ul>{sheet.warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>
+          )}
+          <div className="filter-row">
+            <label className="inline-label">Plan period
+              <Select value={period} onChange={(v) => { setPeriod(v); setCheck(null); setDone(null); }} options={periodOpts} aria-label="Plan period" />
+            </label>
+            <span className="muted small">
+              {chosen.length} target{chosen.length === 1 ? '' : 's'} · {sum(chosen)} to hire · {sum(chosen, 'business')} Business · {sum(chosen, 'operational')} Operational
+            </span>
+          </div>
+          <datalist id="import-divisions">{divisions.map((d) => <option key={d.id} value={d.name} />)}</datalist>
+          <div className="scroll">
+            <table className="cards import-table">
+              <thead><tr><th>Import</th><th>Division</th><th>Position (must match the job title)</th><th className="num">To hire</th><th>Team</th><th>From the file</th>{check && <th>Compared with the plan</th>}</tr></thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const s = r.include && status.get((r.division.trim().replace(/\s+/g, ' ') + '|' + r.position.trim().replace(/\s+/g, ' ')).toLowerCase());
+                  return (
+                    <tr key={i} className={r.include ? '' : 'excluded'}>
+                      <td data-label="Import"><input type="checkbox" checked={r.include} onChange={(e) => edit(i, 'include', e.target.checked)} aria-label={'Import ' + r.position} /></td>
+                      <td data-label="Division"><input list="import-divisions" value={r.division} onChange={(e) => edit(i, 'division', e.target.value)} aria-label={'Division for ' + r.position} /></td>
+                      <td data-label="Position"><input className="wide-input" value={r.position} onChange={(e) => edit(i, 'position', e.target.value)} aria-label="Position" /></td>
+                      <td data-label="To hire" className="num"><input type="number" min="1" className="num-input" value={r.target} onChange={(e) => edit(i, 'target', e.target.value)} aria-label={'Number to hire for ' + r.position} /></td>
+                      <td data-label="Team">{teamTag(teamFor(r.position))}</td>
+                      <td data-label="From" className="wrap muted small" title={r.from.join('\n')}>{r.from[0]}{r.from.length > 1 && ` and ${r.from.length - 1} more`}</td>
+                      {check && (
+                        <td data-label="Compared">
+                          {!r.include ? <span className="muted">Not imported</span>
+                            : !s ? '—'
+                            : s.status === 'added' ? <span className="ok">New{newDivisions.has(r.division.trim().toLowerCase()) && ' (new division)'}</span>
+                            : s.status === 'updated' ? <span className="late">{s.previous} → {s.target}</span>
+                            : <span className="muted">Same</span>}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {check && (
+            <div className="import-check">
+              <p><strong>{c.added}</strong> new · <strong>{c.updated}</strong> changed · <strong>{c.unchanged}</strong> the same
+                {check.divisions_created.length > 0 && <> · {check.divisions_created.length} new division{check.divisions_created.length === 1 ? '' : 's'}: {check.divisions_created.join(', ')}</>}</p>
+              {check.not_in_file.length > 0 && (
+                <div className="notice">
+                  <p>{check.not_in_file.length} target{check.not_in_file.length === 1 ? '' : 's'} already in the plan for this period {check.not_in_file.length === 1 ? 'is' : 'are'} not in the file:</p>
+                  <ul>{check.not_in_file.map((m) => <li key={m.id}>{m.position} · {m.division} · {m.target} to hire{m.hired > 0 && `, ${m.hired} hired so far`}</li>)}</ul>
+                  <label className="check"><input type="checkbox" checked={removeMissing} onChange={(e) => setRemoveMissing(e.target.checked)} /> Remove them when importing</label>
+                </div>
+              )}
+            </div>
+          )}
+          {done && (
+            <p className="ok">
+              Imported: {done.counts.added} added, {done.counts.updated} changed, {done.counts.unchanged} unchanged{done.counts.removed > 0 && `, ${done.counts.removed} removed`}
+              {done.divisions_created.length > 0 && `, ${done.divisions_created.length} new division${done.divisions_created.length === 1 ? '' : 's'}`}.
+            </p>
+          )}
+          <div className="actions">
+            {!check && !done && <button className="primary" disabled={busy || !chosen.length} onClick={() => run(true)}>{busy ? 'Checking…' : 'Check against the current plan'}</button>}
+            {check && <button className="primary" disabled={busy || !chosen.length} onClick={() => run(false)}>{busy ? 'Importing…' : `Import ${chosen.length} target${chosen.length === 1 ? '' : 's'}`}</button>}
+            {done ? <button onClick={onClose}>Done</button> : <button onClick={onClose}>Cancel</button>}
+          </div>
+        </>
+      )}
     </div>
   );
 }
