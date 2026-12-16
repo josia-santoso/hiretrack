@@ -2,8 +2,9 @@
 
 function parseCsv(text) {
   text = text.replace(/^﻿/, '');
-  const firstLine = text.slice(0, text.indexOf('\n') >>> 0);
-  // The separator is whichever of comma, semicolon or tab appears most in the header row.
+  // The separator is whichever of comma, semicolon or tab appears most in the first row that has any
+  // (sheets with a title area start with blank lines).
+  const firstLine = text.split(/\r?\n/, 50).find((l) => /[,;\t]/.test(l)) || '';
   const count = (c) => firstLine.split(c).length - 1;
   const sep = [',', ';', '\t'].reduce((best, c) => (count(c) > count(best) ? c : best), ',');
   const rows = [];
