@@ -1,8 +1,8 @@
-// Candidate database: search, CRUD keyed by NIK, CSV/Excel import, CSV export.
+// Candidate database: search, CRUD keyed by NIK, CSV/Excel import, Excel export.
 const express = require('express');
 const { parseNik, normalizeEducation, ageFrom, PROVINCES, parseIDR, SALARY_MAX, SALARY_REVIEW_HIGH, SALARY_REVIEW_LOW } = require('../../shared/hr.mjs');
 const { wrap, auth, requireRole, withTx, fail, clean, toInt, pool } = require('./http');
-const { csvCell } = require('./csv');
+const ExcelJS = require('exceljs');
 const { readSheet } = require('./sheets');
 const { PLANNED_SELECT, EVENTS_SELECT } = require('./schedule');
 
@@ -110,31 +110,66 @@ r.get('/', wrap(async (req, res) => {
   res.json({ rows: rows.rows, total: count.rows[0].n, page, page_size: PAGE_SIZE });
 }));
 
-// ---------- Export ----------
-const EXPORT_HEADERS = ['NIK', 'Full name', 'Phone', 'Email', 'Current city', 'Education', 'Years of experience',
-  'Skills', 'Expected salary (IDR)', 'Source', 'Notes', 'Date of birth', 'Age', 'Gender', 'Province',
-  'Added by', 'Added on', 'Pipelines'];
+// ---------- Export (Excel workbook) ----------
+// NIK and phone are written as text so Excel keeps every digit and leading zero; salary, experience
+// and age are numbers and the two dates are real dates, so they sort, filter and sum in Excel.
+const EXPORT_COLUMNS = [
+  { header: 'NIK', key: 'nik', width: 20 },
+  { header: 'Full name', key: 'full_name', width: 28 },
+  { header: 'Phone', key: 'phone', width: 16 },
+  { header: 'Email', key: 'email', width: 30 },
+  { header: 'Current city', key: 'city', width: 16 },
+  { header: 'Education', key: 'education', width: 11 },
+  { header: 'Years of experience', key: 'experience_years', width: 11, style: { numFmt: '0.#' } },
+  { header: 'Skills', key: 'skills', width: 36 },
+  { header: 'Expected salary (IDR)', key: 'expected_salary', width: 18, style: { numFmt: '#,##0' } },
+  { header: 'Source', key: 'source', width: 14 },
+  { header: 'Notes', key: 'notes', width: 36 },
+  { header: 'Date of birth', key: 'birth_date', width: 13, style: { numFmt: 'dd mmm yyyy' } },
+  { header: 'Age', key: 'age', width: 6 },
+  { header: 'Gender', key: 'gender', width: 9 },
+  { header: 'Province', key: 'province', width: 18 },
+  { header: 'Added by', key: 'created_by_name', width: 18 },
+  { header: 'Added on', key: 'added_on', width: 13, style: { numFmt: 'dd mmm yyyy' } },
+  { header: 'Pipelines', key: 'pipelines', width: 40 },
+];
+// "2026-12-16" -> a date Excel shows as that same calendar day.
+const excelDate = (ymd) => (ymd ? new Date(ymd + 'T00:00:00Z') : null);
+const numberOrBlank = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
 r.get('/export', wrap(async (req, res) => {
   const { where, params } = buildFilter(req.query);
   const { rows } = await pool.query(
-    `SELECT ${LIST_COLUMNS}, c.nik, c.notes FROM candidates c LEFT JOIN users u ON u.id=c.created_by
+    `SELECT ${LIST_COLUMNS}, c.nik, c.notes, to_char(c.created_at, 'YYYY-MM-DD') AS added_on
+     FROM candidates c LEFT JOIN users u ON u.id=c.created_by
      ${where} ORDER BY c.created_at DESC, c.id DESC`, params);
-  const lines = [EXPORT_HEADERS.map((h) => csvCell(h)).join(',')];
-  for (const c of rows) {
-    lines.push([
-      csvCell(c.nik, { asText: true }), csvCell(c.full_name), csvCell(c.phone, { asText: true }), csvCell(c.email),
-      csvCell(c.city), csvCell(c.education), csvCell(c.experience_years), csvCell(c.skills),
-      csvCell(c.expected_salary), csvCell(c.source), csvCell(c.notes), csvCell(c.birth_date),
-      csvCell(ageFrom(c.birth_date)), csvCell(c.gender === 'F' ? 'Female' : 'Male'), csvCell(PROVINCES[c.province_code]),
-      csvCell(c.created_by_name), csvCell(new Date(c.created_at).toISOString().slice(0, 10)),
-      csvCell(c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; ')),
-    ].join(','));
-  }
+  const today = new Date().toISOString().slice(0, 10);
   res.locals.logExtra = { event: 'export', rows: rows.length }; // user id/role come from the request log
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="candidates-${new Date().toISOString().slice(0, 10)}.csv"`);
-  res.send('﻿' + lines.join('\r\n'));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="candidates-${today}.xlsx"`);
+
+  // Streamed row by row, so a 100k-candidate export doesn't build the whole workbook in memory.
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true, useSharedStrings: false });
+  wb.creator = 'HireTrack';
+  const ws = wb.addWorksheet('Candidates', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = EXPORT_COLUMNS;
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: EXPORT_COLUMNS.length } };
+  const head = ws.getRow(1);
+  head.font = { bold: true };
+  head.alignment = { vertical: 'middle', wrapText: true };
+  head.commit();
+  for (const c of rows) {
+    ws.addRow({
+      nik: c.nik, full_name: c.full_name, phone: c.phone ?? '', email: c.email ?? '', city: c.city ?? '',
+      education: c.education ?? '', experience_years: numberOrBlank(c.experience_years), skills: c.skills ?? '',
+      expected_salary: numberOrBlank(c.expected_salary), source: c.source ?? '', notes: c.notes ?? '',
+      birth_date: excelDate(c.birth_date), age: ageFrom(c.birth_date), gender: c.gender === 'F' ? 'Female' : 'Male',
+      province: PROVINCES[c.province_code] ?? '', created_by_name: c.created_by_name ?? '', added_on: excelDate(c.added_on),
+      pipelines: c.pipelines.map((p) => `${p.job_title}: ${p.stage}`).join('; '),
+    }).commit();
+  }
+  ws.commit();
+  await wb.commit();
 }));
 
 // ---------- Import ----------

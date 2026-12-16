@@ -41,9 +41,9 @@ export default function Candidates() {
   const active = Object.entries(filters).filter(([k, v]) => k !== 'q' && v).length;
   const canEdit = canEditCandidates(user.role);
 
-  const exportCsv = async () => {
+  const exportExcel = async () => {
     setExportMsg('Preparing…');
-    try { await download('/candidates/export', filters, 'candidates.csv'); setExportMsg(''); } catch (e) { setExportMsg(e.message); }
+    try { await download('/candidates/export', filters, 'candidates.xlsx'); setExportMsg(''); } catch (e) { setExportMsg(e.message); }
   };
 
   return (
@@ -51,7 +51,7 @@ export default function Candidates() {
       <header className="bar">
         <h2>Candidates</h2>
         <div className="actions tight">
-          <button onClick={exportCsv}>Export CSV</button>
+          <button onClick={exportExcel}>Export Excel</button>
           {canEdit && <button onClick={() => setImportOpen((o) => !o)}>Import</button>}
           {canEdit && <button className="primary" onClick={() => go('candidates/new')}>Add candidate</button>}
         </div>
