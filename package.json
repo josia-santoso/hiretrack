@@ -1,0 +1,8 @@
+{
+  "name": "hiretrack",
+  "private": true,
+  "description": "Deployment wrapper: the app lives in client/ and server/ (each with its own package.json).",
+  "engines": {
+    "node": "24.x"
+  }
+}

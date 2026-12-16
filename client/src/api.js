@@ -10,7 +10,9 @@ async function check(res) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && token) { setToken(null); location.reload(); }
   // A server error carries a reference the admin can look up in the server log.
-  const err = new Error((data.error || 'Something went wrong.') + (data.request_id ? ` (reference ${data.request_id})` : ''));
+  // A 413 without our JSON comes from the host (Vercel caps uploads at 4.5 MB), not from the app.
+  const fallback = res.status === 413 ? 'The file is too large to upload here (4.5 MB at most). Split it into smaller files.' : 'Something went wrong.';
+  const err = new Error((data.error || fallback) + (data.request_id ? ` (reference ${data.request_id})` : ''));
   Object.assign(err, data, { status: res.status });
   throw err;
 }
