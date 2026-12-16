@@ -21,6 +21,26 @@ Timestamps, stage history, MPP progress and the monthly dashboard are all automa
    ```
 4. The first account you register becomes **Admin**. Admins create other users, divisions and MPP targets.
 
+## Deploy to Vercel (free, no card) with a Neon database
+The website is served from Vercel's network and the server runs as a function (`api/index.js`, which loads
+`server/src/app.js`). `vercel.json` holds the build, the Singapore region, routing and security headers.
+Each deploy also creates or upgrades the database tables (`init.js`). Vercel's free Hobby plan is for
+personal, non-commercial use, so treat it as a test; for daily company use Vercel expects the Pro plan.
+Uploads are limited to 4.5 MB there (split bigger candidate imports).
+
+1. **Database (Neon):** a project in *Singapore*; copy the **direct** connection string (Connection pooling
+   *off*) and change `sslmode=require` to `sslmode=verify-full`.
+2. **Secrets:** make two long random values in a terminal (run it twice, one for each):
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+   ```
+3. **Vercel:** sign in with GitHub, *Add New → Project*, import this repository (leave the build settings
+   as they are; `vercel.json` sets them). Under *Environment Variables* add:
+   `DATABASE_URL` (step 1), `JWT_SECRET` and `SETUP_TOKEN` (step 2), `APP_TIMEZONE=Asia/Jakarta`,
+   `TRUST_PROXY=1`. Deploy.
+4. **First admin:** open the `….vercel.app` address and create the admin account; the **setup code** is
+   your `SETUP_TOKEN`. To load demo data instead, see step 2 of the Render guide below.
+
 ## Deploy to Render (free) with a Neon database
 One Render web service runs the API and serves the built website; `render.yaml` holds its settings.
 Free Render services sleep after 15 minutes without visitors, and the next visit takes about a minute.
